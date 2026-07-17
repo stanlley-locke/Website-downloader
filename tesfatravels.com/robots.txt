@@ -1,0 +1,14 @@
+User-Agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /admin/bookings
+Disallow: /admin/inquiries
+
+User-Agent: Googlebot
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+
+Host: https://tesfatravels.com
+Sitemap: https://tesfatravels.com/sitemap.xml

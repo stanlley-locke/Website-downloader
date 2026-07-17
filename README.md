@@ -57,3 +57,14 @@ Thank you,
 Email: me@ahmed-ibrahim.com
 
 https://www.ahmed-ibrahim.com
+
+
+wget --recursive \
+     --level=3 \
+     --page-requisites \
+     --adjust-extension \
+     --convert-links \
+     --no-parent \
+     --execute robots=off \
+     --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" \
+     https://www.palantir.com/

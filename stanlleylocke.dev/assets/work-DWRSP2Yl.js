@@ -1,0 +1,1 @@
+import{j as e}from"./index-Bc_ZGaYv.js";const o=({error:r})=>e.jsxs("div",{className:"container-page py-32",children:[e.jsx("p",{className:"eyebrow",children:"Error"}),e.jsx("p",{className:"mt-2 text-sm text-muted-foreground",children:r.message})]});export{o as errorComponent};
