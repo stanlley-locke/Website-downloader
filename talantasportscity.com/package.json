@@ -1,0 +1,16 @@
+{
+  "name": "talanta-sportscity",
+  "version": "1.0.0",
+  "description": "Talanta Sports City — official ticketing for Bayern Munich vs Ajax at Raila Odinga International Stadium, Nairobi. Domain: talanta-sportscity.co.ke",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "worker:dev": "npm --prefix worker run dev",
+    "worker:deploy": "npm --prefix worker run deploy",
+    "deploy": "npm --prefix worker run deploy"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

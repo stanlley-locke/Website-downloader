@@ -1,0 +1,35 @@
+name = "talanta-ticketing"
+main = "src/index.ts"
+compatibility_date = "2024-11-13"
+compatibility_flags = ["nodejs_compat"]
+
+# Production domain — attach custom domain in Cloudflare dashboard:
+# talanta-sportscity.co.ke  +  www.talanta-sportscity.co.ke
+workers_dev = true
+
+[vars]
+ENVIRONMENT = "production"
+FROM_EMAIL = "tickets@talanta-sportscity.co.ke"
+SITE_URL = "https://talanta-sportscity.co.ke"
+
+# Serve the static site from the parent directory (Workers Assets)
+# run_worker_first=true so /api/* is handled by the Worker before Assets (Wrangler 3+)
+[assets]
+directory = ".."
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "404-page"
+run_worker_first = true
+
+# KV namespace for payment / booking state
+# Run: npx wrangler kv namespace create PAYMENTS
+# Then paste the id below
+[[kv_namespaces]]
+binding = "PAYMENTS"
+id = "03036cd7c88a42bf9a3907fd2c9fdbae"
+preview_id = "76843e308e9a4db0b4c03ad51e65a584"
+
+# Secrets (set via: npx wrangler secret put SECRET_NAME)
+# MEGAPAY_API_KEY
+# MEGAPAY_EMAIL
+# RESEND_API_KEY

@@ -1,0 +1,33 @@
+{
+  "name": "Talanta Sports City",
+  "short_name": "Talanta",
+  "description": "Official tickets for football and sports at Talanta Sports City — Raila Odinga International Stadium, Nairobi. Bayern Munich vs Ajax, 5 January 2027.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0E0C10",
+  "theme_color": "#0A7A3D",
+  "lang": "en-KE",
+  "dir": "ltr",
+  "categories": ["sports", "entertainment", "tickets"],
+  "icons": [
+    {
+      "src": "/favicon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+worker/
+node_modules/
+.git/
+.gitignore
+*.md
+Screenshot*
+image.png
+image_copy*.png
+imagecopy.png
+.env
+.env.*
+**/node_modules/
+package-lock.json
+package.json
+server.js
+*.download
+seats/Bayern Munich vs Ajax.html
+# wget-encoded originals (clean copies are used instead)
+*%3F*
+*%3f*
+apple-icon.png

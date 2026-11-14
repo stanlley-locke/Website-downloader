@@ -1,0 +1,11 @@
+# Talanta Sports City — https://talanta-sportscity.co.ke
+User-agent: *
+Allow: /
+
+# Do not index account / API / checkout internals
+Disallow: /api/
+Disallow: /account/
+Disallow: /cdn-cgi/
+
+Sitemap: https://talanta-sportscity.co.ke/sitemap.xml
+Host: https://talanta-sportscity.co.ke

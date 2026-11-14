@@ -17,7 +17,7 @@ module.exports=(io,data)=>{
  * --no-parent – When recurring do not ascend to the parent directory. It useful for restricting the download to only a portion of the site.
  */
 let website ="";
-const child = exec(`wget -mkEpnp --no-if-modified-since ${data.website}`);
+const child = exec(`wget --mirror --convert-links --adjust-extension --page-requisites --no-parent --no-if-modified-since --execute robots=off --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36" ${data.website}`);
 
 // read stdout from the current child.
 child.stderr.on("data",(response)=>{
@@ -41,8 +41,13 @@ child.stderr.on('close',(response)=>{
         return;
     }
 
-    io.emit(data.token,{progress:"Converting"})
-    archiver(websiteFolder,io,data)
+    io.emit(data.token,{progress:"Fixing links..."})
+    const fixChild = exec(`node ${path.join(__dirname, '../fix-links.js')} ${websiteFolder}`);
+    fixChild.stderr.on('data', (d) => io.emit(data.token, { progress: d.toString() }));
+    fixChild.on('close', () => {
+        io.emit(data.token,{progress:"Converting"})
+        archiver(websiteFolder,io,data)
+    });
 })
 
 // Handle process termination and cleanup
