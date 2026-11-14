@@ -26,7 +26,7 @@ Official ticketing site for **Bayern Munich vs Ajax** at Raila Odinga Internatio
 ## Local development
 
 ```bash
-cd talantasportscity.com
+cd talanta-sportscity.co.ke
 node server.js
 # → http://localhost:3000/
 ```

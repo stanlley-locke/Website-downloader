@@ -1,8 +1,1 @@
-# Relative redirects only (Workers Assets). Domain redirects (www → apex) are set in Cloudflare dashboard.
-/index / 301
-/about /about.html 301
-/faq /faq.html 301
-/help /help.html 301
-/privacy /privacy.html 301
-/terms /terms.html 301
-/ticketing-terms /ticketing-terms.html 301
+# Domain redirects (www → apex) are set in Cloudflare dashboard.

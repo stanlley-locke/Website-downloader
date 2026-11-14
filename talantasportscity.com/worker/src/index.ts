@@ -23,8 +23,8 @@ const SITE = 'https://talanta-sportscity.co.ke';
 const ALLOWED_ORIGINS = [
   SITE,
   'https://www.talanta-sportscity.co.ke',
-  'https://talantasportscity.com',
-  'https://www.talantasportscity.com',
+  'https://talanta-sportscity.co.ke',
+  'https://www.talanta-sportscity.co.ke',
   'http://localhost:8080',
   'http://localhost:3000',
   'http://127.0.0.1:8080',
