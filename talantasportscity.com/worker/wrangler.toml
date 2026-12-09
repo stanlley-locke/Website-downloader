@@ -4,13 +4,14 @@ compatibility_date = "2024-11-13"
 compatibility_flags = ["nodejs_compat"]
 
 # Production domain — attach custom domain in Cloudflare dashboard:
-# talanta-sportscity.co.ke  +  www.talanta-sportscity.co.ke
+# talanta-sportscity.com  +  www.talanta-sportscity.com
 workers_dev = true
 
 [vars]
 ENVIRONMENT = "production"
-FROM_EMAIL = "tickets@talanta-sportscity.co.ke"
-SITE_URL = "https://talanta-sportscity.co.ke"
+FROM_EMAIL = "tickets@talanta-sportscity.com"
+SITE_URL = "https://talanta-sportscity.com"
+PAYMENT_PROVIDER = "pesaflux"
 
 # Serve the static site from the parent directory (Workers Assets)
 # run_worker_first=true so /api/* is handled by the Worker before Assets (Wrangler 3+)
@@ -30,6 +31,9 @@ id = "03036cd7c88a42bf9a3907fd2c9fdbae"
 preview_id = "76843e308e9a4db0b4c03ad51e65a584"
 
 # Secrets (set via: npx wrangler secret put SECRET_NAME)
+# PESAFLUX_API_KEY
+# PESAFLUX_EMAIL
 # MEGAPAY_API_KEY
 # MEGAPAY_EMAIL
 # RESEND_API_KEY
+# ADMIN_PASSWORD

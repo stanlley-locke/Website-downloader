@@ -1,0 +1,137 @@
+[
+  {
+    "price": 2500,
+    "label": "KSh 2,500",
+    "level": "Level 3",
+    "levelKey": "L3",
+    "desc": "Upper tier (value)",
+    "sections": [
+      "401",
+      "402",
+      "404",
+      "422",
+      "423",
+      "424",
+      "425",
+      "426"
+    ]
+  },
+  {
+    "price": 3500,
+    "label": "KSh 3,500",
+    "level": "Level 3",
+    "levelKey": "L3",
+    "desc": "Upper tier (mid)",
+    "sections": [
+      "407",
+      "408",
+      "409",
+      "410",
+      "413",
+      "427",
+      "428",
+      "429",
+      "430"
+    ]
+  },
+  {
+    "price": 5000,
+    "label": "KSh 5,000",
+    "level": "Level 3",
+    "levelKey": "L3",
+    "desc": "Upper tier (front)",
+    "sections": [
+      "405",
+      "406",
+      "416",
+      "417",
+      "418",
+      "419",
+      "420",
+      "421"
+    ]
+  },
+  {
+    "price": 8000,
+    "label": "KSh 8,000",
+    "level": "Level 3",
+    "levelKey": "L3",
+    "desc": "Upper tier (premium)",
+    "sections": [
+      "432",
+      "434",
+      "435"
+    ]
+  },
+  {
+    "price": 10000,
+    "label": "KSh 10,000",
+    "level": "Level 2",
+    "levelKey": "L2",
+    "desc": "Middle tier",
+    "sections": [
+      "201",
+      "202",
+      "203",
+      "204",
+      "205",
+      "206",
+      "207",
+      "208",
+      "209",
+      "210",
+      "211",
+      "212",
+      "213",
+      "214",
+      "215",
+      "216",
+      "217",
+      "218",
+      "219",
+      "220"
+    ]
+  },
+  {
+    "price": 15000,
+    "label": "KSh 15,000",
+    "level": "Level 1",
+    "levelKey": "L1",
+    "desc": "Lower tier (premium)",
+    "sections": [
+      "101",
+      "102",
+      "103",
+      "104",
+      "106",
+      "107",
+      "108",
+      "109",
+      "112",
+      "113",
+      "114",
+      "115",
+      "116",
+      "117",
+      "118",
+      "120",
+      "121",
+      "122",
+      "123",
+      "124",
+      "126",
+      "127"
+    ]
+  },
+  {
+    "price": 20000,
+    "label": "KSh 20,000",
+    "level": "Platinum",
+    "levelKey": "PL",
+    "desc": "VIP Platinum",
+    "sections": [
+      "Platinum",
+      "Platinum2"
+    ]
+  }
+]

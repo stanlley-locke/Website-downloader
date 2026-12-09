@@ -1,28 +1,34 @@
 /**
  * Talanta Sports City — Cloudflare Worker
- * API (MegaPay + Resend) + static site assets for talanta-sportscity.co.ke
+ * API (PesaFlux by default, MegaPay optional) + static site for talanta-sportscity.com
  */
 
-import { initiateStkPush, checkTransactionStatus } from './payments';
+import { initiateStkPush, checkTransactionStatus, formatPhone, providerName, ProviderId } from './payments';
 import { sendTicketConfirmation } from './email';
 import { generateTicketHtml, TicketData } from './ticket';
+import { routeAdmin } from './admin';
+import { addEmailLog, credsFor, getPrices, getSettings } from './config';
 
 export interface Env {
   PAYMENTS: KVNamespace;
   ASSETS?: Fetcher;
   MEGAPAY_API_KEY: string;
   MEGAPAY_EMAIL: string;
+  PESAFLUX_API_KEY?: string;
+  PESAFLUX_EMAIL?: string;
+  PAYMENT_PROVIDER?: string;
+  ADMIN_PASSWORD?: string;
   RESEND_API_KEY: string;
   FROM_EMAIL: string;
   SITE_URL: string;
 }
 
 const SERVICE_FEE = 0;
-const SITE = 'https://talanta-sportscity.co.ke';
+const SITE = 'https://talanta-sportscity.com';
 
 const ALLOWED_ORIGINS = [
   SITE,
-  'https://www.talanta-sportscity.co.ke',
+  'https://www.talanta-sportscity.com',
   'https://talanta-sportscity.co.ke',
   'https://www.talanta-sportscity.co.ke',
   'http://localhost:8080',
@@ -35,7 +41,7 @@ function corsHeaders(origin: string): Record<string, string> {
   const allow = ALLOWED_ORIGINS.includes(origin) ? origin : SITE;
   return {
     'Access-Control-Allow-Origin': allow,
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
@@ -58,6 +64,57 @@ function makeReference(): string {
   let r = 'TSC-';
   for (let i = 0; i < 6; i++) r += chars[Math.floor(Math.random() * chars.length)];
   return r;
+}
+
+async function issueTicketEmail(
+  env: Env,
+  order: {
+    email?: string;
+    emailSent?: boolean;
+    emailError?: string;
+    firstName: string;
+    lastName: string;
+    section: string;
+    level: string;
+    qty: number;
+    totalAmount: number;
+    reference: string;
+    phone: string;
+    receipt?: string;
+  },
+  receipt: string
+): Promise<void> {
+  if (order.emailSent || !order.email) return;
+  const settings = await getSettings(env);
+  const subject = `Your tickets & receipt — Bayern Munich vs Ajax · 5 Jan 2027 [${order.reference}]`;
+  if (!settings.resendApiKey) {
+    order.emailError = 'Resend is not configured';
+    await addEmailLog(env, { to: order.email, subject, reference: order.reference, status: 'skipped', error: order.emailError });
+    return;
+  }
+  const mailed = await sendTicketConfirmation(settings.resendApiKey, settings.fromEmail, {
+    to: order.email,
+    firstName: order.firstName,
+    lastName: order.lastName,
+    section: order.section,
+    level: order.level,
+    qty: order.qty,
+    amount: order.totalAmount,
+    receipt: receipt || order.receipt || '',
+    reference: order.reference,
+    matchDate: 'Tue 5 Jan 2027',
+    phone: order.phone,
+    siteUrl: env.SITE_URL,
+  });
+  order.emailSent = mailed.ok;
+  order.emailError = mailed.ok ? undefined : mailed.error;
+  await addEmailLog(env, {
+    to: order.email,
+    subject,
+    reference: order.reference,
+    status: mailed.ok ? 'sent' : 'failed',
+    error: mailed.error,
+  });
 }
 
 function formatDate(d: Date): string {
@@ -86,7 +143,7 @@ function securityHeaders(isHtml = false): Record<string, string> {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://megapay.co.ke https://api.resend.com",
+      "connect-src 'self' https://api.pesaflux.co.ke https://megapay.co.ke https://api.resend.com",
       "frame-src 'self' https://www.google.com https://maps.google.com",
       "base-uri 'self'",
       "form-action 'self'",
@@ -156,6 +213,9 @@ export default {
       return new Response(null, { status: 204, headers: cors });
     }
 
+    const adminResponse = await routeAdmin(request, env, url, cors);
+    if (adminResponse) return adminResponse;
+
     // ── POST /api/initiate-payment ────────────────────────────────────────────
     if (request.method === 'POST' && url.pathname === '/api/initiate-payment') {
       try {
@@ -168,18 +228,35 @@ export default {
           section: string;
           level: string;
           qty: number;
+          tierIndex: number;
         };
 
-        if (!body.phone || !body.email || !body.amount || !body.section) {
+        const qty = Math.round(Number(body.qty) || 1);
+        const tiers = await getPrices(env);
+        const tier = tiers[Number(body.tierIndex)];
+        if (!body.phone || !body.email || !body.firstName || !tier || qty < 1 || qty > 10) {
           return json({ error: 'Missing required fields' }, 400, cors);
+        }
+        const totalAmount = tier.price * qty + SERVICE_FEE;
+        if (Number(body.amount) !== tier.price * qty) {
+          return json({ error: 'Ticket prices were updated. Refresh the page and try again.' }, 409, cors);
+        }
+        const phone = formatPhone(body.phone);
+        if (phone.length !== 12 || !phone.startsWith('254')) {
+          return json({ error: 'Enter a valid Kenyan phone number' }, 400, cors);
+        }
+
+        const settings = await getSettings(env);
+        const provider = settings.provider;
+        const creds = credsFor(settings, provider);
+        if (!creds.apiKey || !creds.email) {
+          return json({ error: `${providerName(provider)} is not configured. Add the API key in the dashboard.` }, 503, cors);
         }
 
         const reference = makeReference();
-        const totalAmount = Number(body.amount) + SERVICE_FEE;
-
-        const result = await initiateStkPush(env, {
+        const result = await initiateStkPush(creds, {
           amount: totalAmount,
-          phone: body.phone,
+          phone,
           reference,
         });
 
@@ -187,26 +264,28 @@ export default {
           return json({ error: result.message || 'Payment initiation failed' }, 502, cors);
         }
 
+        const section = tier.sections.includes(String(body.section)) ? String(body.section) : (tier.sections[0] || body.section || '');
         const orderData = {
           reference,
           txId: result.txId,
-          firstName: body.firstName,
-          lastName: body.lastName,
-          email: body.email,
-          phone: body.phone,
-          section: body.section,
-          level: body.level,
-          qty: body.qty,
-          unitAmount: body.amount,
+          provider,
+          firstName: String(body.firstName).slice(0, 60),
+          lastName: String(body.lastName || '').slice(0, 60),
+          email: String(body.email).slice(0, 120),
+          phone,
+          section,
+          level: tier.level,
+          qty,
+          unitAmount: tier.price,
           totalAmount,
           status: 'pending',
           createdAt: new Date().toISOString(),
         };
 
-        await env.PAYMENTS.put(`tx:${result.txId}`, JSON.stringify(orderData), { expirationTtl: 3600 });
+        await env.PAYMENTS.put(`tx:${result.txId}`, JSON.stringify(orderData), { expirationTtl: 86400 * 7 });
         await env.PAYMENTS.put(`ref:${reference}`, result.txId, { expirationTtl: 86400 * 30 });
 
-        return json({ success: true, txId: result.txId, reference, totalAmount }, 200, cors);
+        return json({ success: true, txId: result.txId, reference, totalAmount, provider }, 200, cors);
       } catch (err) {
         console.error('initiate-payment error:', err);
         return json({ error: 'Internal server error' }, 500, cors);
@@ -239,35 +318,18 @@ export default {
           }
         }
 
-        const status = await checkTransactionStatus(env, txId);
+        const order = stored ? JSON.parse(stored) : null;
+        const settings = await getSettings(env);
+        const provider: ProviderId =
+          order?.provider === 'pesaflux' || order?.provider === 'megapay' ? order.provider : settings.provider;
+        const status = await checkTransactionStatus(credsFor(settings, provider), txId);
 
-        if (status.status === 'completed' && stored) {
-          const order = JSON.parse(stored);
-          const shouldEmail = !order.emailSent && !!env.RESEND_API_KEY && !!order.email;
+        if (status.status === 'completed' && order) {
           order.status = 'completed';
           order.receipt = status.receipt;
           order.completedAt = order.completedAt || new Date().toISOString();
+          await issueTicketEmail(env, order, status.receipt || '');
           await env.PAYMENTS.put(`tx:${txId}`, JSON.stringify(order), { expirationTtl: 86400 * 30 });
-
-          if (shouldEmail) {
-            const mailed = await sendTicketConfirmation(env.RESEND_API_KEY, env.FROM_EMAIL, {
-              to: order.email,
-              firstName: order.firstName,
-              lastName: order.lastName,
-              section: order.section,
-              level: order.level,
-              qty: order.qty,
-              amount: order.totalAmount,
-              receipt: status.receipt || '',
-              reference: order.reference,
-              matchDate: 'Tue 5 Jan 2027',
-              phone: order.phone,
-              siteUrl: env.SITE_URL,
-            });
-            order.emailSent = mailed.ok;
-            order.emailError = mailed.ok ? undefined : mailed.error;
-            await env.PAYMENTS.put(`tx:${txId}`, JSON.stringify(order), { expirationTtl: 86400 * 30 });
-          }
 
           return json(
             {
@@ -281,6 +343,13 @@ export default {
           );
         }
 
+        if (status.status === 'failed' && order) {
+          order.status = 'failed';
+          order.failureReason = status.description || 'Payment was not completed';
+          await env.PAYMENTS.put(`tx:${txId}`, JSON.stringify(order), { expirationTtl: 86400 * 7 });
+          return json({ status: 'failed', reason: order.failureReason }, 200, cors);
+        }
+
         return json({ status: status.status }, 200, cors);
       } catch (err) {
         console.error('payment-status error:', err);
@@ -288,24 +357,28 @@ export default {
       }
     }
 
-    // ── POST /api/webhook (MegaPay callback) ─────────────────────────────────
+    // ── POST /api/webhook (PesaFlux or MegaPay callback) ─────────────────────
     if (request.method === 'POST' && url.pathname === '/api/webhook') {
       try {
         const payload = (await request.json()) as {
-          ResponseCode: number;
-          TransactionID: string;
-          TransactionAmount: number;
-          TransactionReceipt: string;
-          TransactionReference: string;
-          Msisdn: string;
+          ResponseCode?: number | string;
+          ResultCode?: number | string;
+          TransactionID?: string;
+          transaction_request_id?: string;
+          TransactionAmount?: number;
+          TransactionReceipt?: string;
+          TransactionReference?: string;
+          reference?: string;
+          Msisdn?: string;
           ResponseDescription?: string;
+          ResultDesc?: string;
         };
 
-        const txId = payload.TransactionID;
-        const reference = payload.TransactionReference;
+        const txId = payload.TransactionID || payload.transaction_request_id;
+        const reference = payload.TransactionReference || payload.reference;
 
-        let orderKey = `tx:${txId}`;
-        let stored = await env.PAYMENTS.get(orderKey);
+        let orderKey = txId ? `tx:${txId}` : '';
+        let stored = orderKey ? await env.PAYMENTS.get(orderKey) : null;
 
         if (!stored && reference) {
           const txIdByRef = await env.PAYMENTS.get(`ref:${reference}`);
@@ -315,40 +388,23 @@ export default {
           }
         }
 
-        if (stored) {
+        if (stored && orderKey) {
           const order = JSON.parse(stored);
+          const code = payload.ResponseCode ?? payload.ResultCode;
 
-          if (payload.ResponseCode === 0) {
-            const shouldEmail = !order.emailSent && !!env.RESEND_API_KEY && !!order.email;
-            order.status = 'completed';
-            order.receipt = payload.TransactionReceipt;
-            order.completedAt = order.completedAt || new Date().toISOString();
-            await env.PAYMENTS.put(orderKey, JSON.stringify(order), { expirationTtl: 86400 * 30 });
-
-            if (shouldEmail) {
-              const mailed = await sendTicketConfirmation(env.RESEND_API_KEY, env.FROM_EMAIL, {
-                to: order.email,
-                firstName: order.firstName,
-                lastName: order.lastName,
-                section: order.section,
-                level: order.level,
-                qty: order.qty,
-                amount: order.totalAmount,
-                receipt: payload.TransactionReceipt,
-                reference: order.reference,
-                matchDate: 'Tue 5 Jan 2027',
-                phone: order.phone,
-                siteUrl: env.SITE_URL,
-              });
-              order.emailSent = mailed.ok;
-              order.emailError = mailed.ok ? undefined : mailed.error;
+          if (code === 0 || code === '0') {
+            if (order.status !== 'completed' || !order.emailSent) {
+              order.status = 'completed';
+              order.receipt = payload.TransactionReceipt || order.receipt || '';
+              order.completedAt = order.completedAt || new Date().toISOString();
+              await issueTicketEmail(env, order, order.receipt);
               await env.PAYMENTS.put(orderKey, JSON.stringify(order), { expirationTtl: 86400 * 30 });
             }
-          } else {
+          } else if (code != null && order.status !== 'completed') {
             order.status = 'failed';
-            order.failureReason = payload.ResponseDescription || `Code ${payload.ResponseCode}`;
+            order.failureReason = payload.ResponseDescription || payload.ResultDesc || `Code ${code}`;
             order.failedAt = new Date().toISOString();
-            await env.PAYMENTS.put(orderKey, JSON.stringify(order), { expirationTtl: 3600 });
+            await env.PAYMENTS.put(orderKey, JSON.stringify(order), { expirationTtl: 86400 * 7 });
           }
         }
 
@@ -406,63 +462,10 @@ export default {
       }
     }
 
-    // ── POST /api/resend-ticket  { ref, to? } ────────────────────────────────
-    if (request.method === 'POST' && url.pathname === '/api/resend-ticket') {
-      try {
-        const body = (await request.json()) as { ref?: string; to?: string };
-        const ref = body.ref;
-        if (!ref) return json({ error: 'Missing ref' }, 400, cors);
-
-        const txId = await env.PAYMENTS.get(`ref:${ref}`);
-        if (!txId) return json({ error: 'Booking not found' }, 404, cors);
-        const stored = await env.PAYMENTS.get(`tx:${txId}`);
-        if (!stored) return json({ error: 'Booking not found' }, 404, cors);
-
-        const order = JSON.parse(stored);
-        if (order.status !== 'completed') {
-          return json({ error: 'Payment not completed' }, 402, cors);
-        }
-
-        const to = body.to || order.email;
-        const mailed = await sendTicketConfirmation(env.RESEND_API_KEY, env.FROM_EMAIL, {
-          to,
-          firstName: order.firstName,
-          lastName: order.lastName,
-          section: order.section,
-          level: order.level,
-          qty: order.qty,
-          amount: order.totalAmount,
-          receipt: order.receipt || '',
-          reference: order.reference,
-          matchDate: 'Tue 5 Jan 2027',
-          phone: order.phone,
-          siteUrl: env.SITE_URL,
-        });
-
-        order.emailSent = mailed.ok;
-        order.emailError = mailed.ok ? undefined : mailed.error;
-        await env.PAYMENTS.put(`tx:${txId}`, JSON.stringify(order), { expirationTtl: 86400 * 30 });
-
-        return json(
-          {
-            ok: mailed.ok,
-            to,
-            from: mailed.from,
-            error: mailed.error,
-            ticketUrl: `${env.SITE_URL}/api/ticket?ref=${encodeURIComponent(ref)}`,
-          },
-          mailed.ok ? 200 : 502,
-          cors
-        );
-      } catch (err) {
-        console.error('resend-ticket error:', err);
-        return json({ error: 'Internal error' }, 500, cors);
-      }
-    }
-
     // ── Health ──────────────────────────────────────────────────────────────
     if (url.pathname === '/api/health') {
-      return json({ ok: true, site: env.SITE_URL || SITE }, 200, cors);
+      const settings = await getSettings(env);
+      return json({ ok: true, site: env.SITE_URL || SITE, provider: settings.provider }, 200, cors);
     }
 
     // Static site via Workers Assets

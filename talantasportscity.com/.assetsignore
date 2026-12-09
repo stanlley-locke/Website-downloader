@@ -1,4 +1,6 @@
 worker/
+lib/
+data/
 node_modules/
 .git/
 .gitignore

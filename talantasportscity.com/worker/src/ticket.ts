@@ -179,7 +179,7 @@ export function generateTicketHtml(t: TicketData): string {
 
   <p class="foot">
     Talanta Sports City · Ngong Rd, Nairobi ·
-    <a href="/">talanta-sportscity.co.ke</a><br>
+    <a href="/">talanta-sportscity.com</a><br>
     Gates open 11:00 · Bring a valid ID · Issued ${esc(t.issuedAt)}
   </p>
 </div>

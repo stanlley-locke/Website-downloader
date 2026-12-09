@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Dashboard · Talanta Sports City</title>
+<style>
+  :root { --bg:#0E0C10; --card:#18151C; --line:#2D2933; --ink:#F5F1EA; --muted:#A9A2AD; --green:#0A7A3D; --green2:#08652F; --ok:#6FD39A; --bad:#E36A62; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  button, input, select, textarea { font:inherit; color:inherit; }
+  a { color:var(--ok); }
+  .login { min-height:100vh; display:grid; place-items:center; padding:24px; }
+  .card { background:var(--card); border:1px solid var(--line); padding:28px; width:min(420px,100%); }
+  h1 { font-size:22px; margin:0 0 6px; }
+  .sub { color:var(--muted); margin:0 0 18px; font-size:13px; }
+  label { display:block; font-size:11px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin:12px 0 6px; }
+  input, select, textarea { width:100%; background:#211D26; border:1px solid var(--line); padding:10px 12px; }
+  textarea { min-height:64px; resize:vertical; }
+  .btn { background:var(--green); color:#fff; border:0; padding:12px 16px; font-weight:700; cursor:pointer; }
+  .btn:hover { background:var(--green2); }
+  .btn.ghost { background:transparent; border:1px solid var(--line); color:var(--ink); }
+  .btn.small { padding:7px 10px; font-size:13px; }
+  .err { color:var(--bad); font-size:13px; min-height:1.2em; margin:8px 0; }
+  .shell { display:grid; grid-template-columns:220px 1fr; min-height:100vh; }
+  nav { border-right:1px solid var(--line); padding:18px 12px; background:#141118; }
+  nav .brand { font-weight:800; letter-spacing:.04em; padding:8px 10px 16px; }
+  nav button { display:block; width:100%; text-align:left; background:transparent; border:0; color:var(--muted); padding:10px 12px; cursor:pointer; }
+  nav button.on, nav button:hover { background:#211D26; color:var(--ink); }
+  main { padding:22px; }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:16px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-bottom:18px; }
+  .stat { background:var(--card); border:1px solid var(--line); padding:14px; }
+  .stat b { display:block; font-size:22px; margin-top:4px; }
+  .stat span { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  table { width:100%; border-collapse:collapse; background:var(--card); }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:top; }
+  th { color:var(--muted); font-size:11px; letter-spacing:.06em; text-transform:uppercase; }
+  .pill { display:inline-block; padding:2px 8px; font-size:11px; font-weight:700; text-transform:uppercase; }
+  .pill.completed, .pill.sent { background:#123222; color:var(--ok); }
+  .pill.pending, .pill.skipped { background:#2A2618; color:#E2C56B; }
+  .pill.failed { background:#3A1816; color:var(--bad); }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .tier { border:1px solid var(--line); padding:12px; margin-bottom:10px; background:var(--card); }
+  .tools { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .banner { background:#2A2618; border:1px solid #594A1E; color:#F5DFA0; padding:12px 14px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; }
+  .tabs { display:flex; gap:4px; flex-wrap:wrap; }
+  .tab { background:var(--card); border:1px solid var(--line); color:var(--muted); padding:7px 11px; font-size:12px; font-weight:700; cursor:pointer; }
+  .tab.on { background:#211D26; color:var(--ink); border-color:var(--green); }
+  .acts { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.65); display:grid; place-items:center; padding:16px; }
+  .modal .frame { width:min(680px,100%); height:min(80vh,760px); background:#fff; }
+  .hide { display:none !important; }
+  @media (max-width:800px) {
+    .shell { grid-template-columns:1fr; }
+    nav { display:flex; gap:4px; overflow:auto; border-right:0; border-bottom:1px solid var(--line); }
+    nav .brand { display:none; }
+    nav button { width:auto; white-space:nowrap; }
+    .row { grid-template-columns:1fr; }
+    table { display:block; overflow:auto; }
+  }
+</style>
+</head>
+<body>
+<section id="login" class="login">
+  <form class="card" id="login-form">
+    <h1>Talanta dashboard</h1>
+    <p class="sub">Payments, tickets, prices, and ticket emails.</p>
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <p class="err" id="login-err"></p>
+    <button class="btn" type="submit">Sign in</button>
+  </form>
+</section>
+
+<div id="app" class="shell hide">
+  <nav>
+    <div class="brand">TALANTA</div>
+    <button type="button" data-view="overview" class="on">Overview</button>
+    <button type="button" data-view="payments">Payments</button>
+    <button type="button" data-view="tickets">Tickets</button>
+    <button type="button" data-view="prices">Ticket prices</button>
+    <button type="button" data-view="emails">Emails</button>
+    <button type="button" data-view="settings">Payment setup</button>
+    <button type="button" id="logout">Sign out</button>
+  </nav>
+  <main>
+    <div class="top">
+      <h1 id="title">Overview</h1>
+      <button class="btn ghost small" id="refresh" type="button">Refresh</button>
+    </div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<script>
+const $ = (s, r=document) => r.querySelector(s);
+const view = $('#view');
+let current = 'overview';
+let prices = [];
+
+function money(n) { return 'KSh ' + Number(n || 0).toLocaleString('en-KE'); }
+function when(v) { if (!v) return '—'; const d = new Date(v); return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString('en-KE', { timeZone: 'Africa/Nairobi' }); }
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function pill(status) { return `<span class="pill ${esc(status)}">${esc(status || '—')}</span>`; }
+
+async function api(path, opts) {
+  const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { html: text }; }
+  if (res.status === 401) { showLogin(); throw new Error('auth'); }
+  if (!res.ok) throw new Error(data.error || 'Request failed');
+  return data;
+}
+
+function showLogin() {
+  $('#app').classList.add('hide');
+  $('#login').classList.remove('hide');
+}
+function showApp() {
+  $('#login').classList.add('hide');
+  $('#app').classList.remove('hide');
+}
+
+$('#login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  $('#login-err').textContent = '';
+  try {
+    await api('/api/admin/login', { method: 'POST', body: JSON.stringify({ password: $('#password').value }) });
+    $('#password').value = '';
+    showApp();
+    open('overview');
+  } catch (err) {
+    if (err.message !== 'auth') $('#login-err').textContent = err.message;
+  }
+});
+$('#logout').addEventListener('click', async () => {
+  await fetch('/api/admin/logout', { method: 'POST' });
+  showLogin();
+});
+document.querySelectorAll('nav [data-view]').forEach((btn) => {
+  btn.addEventListener('click', () => open(btn.dataset.view));
+});
+$('#refresh').addEventListener('click', () => open(current));
+
+async function open(name) {
+  current = name;
+  document.querySelectorAll('nav [data-view]').forEach((b) => b.classList.toggle('on', b.dataset.view === name));
+  const titles = { overview:'Overview', payments:'Payments', tickets:'Tickets', prices:'Ticket prices', emails:'Emails', settings:'Payment setup' };
+  $('#title').textContent = titles[name];
+  view.innerHTML = '<p class="sub">Loading…</p>';
+  try {
+    if (name === 'overview') await renderOverview();
+    if (name === 'payments') await renderPayments();
+    if (name === 'tickets') await renderTickets();
+    if (name === 'prices') await renderPrices();
+    if (name === 'emails') await renderEmails();
+    if (name === 'settings') await renderSettings();
+  } catch (err) {
+    if (err.message !== 'auth') view.innerHTML = `<p class="err">${esc(err.message)}</p>`;
+  }
+}
+
+async function renderOverview() {
+  const d = await api('/api/admin/overview');
+  const activeName = d.provider === 'megapay' ? 'MegaPay' : 'PesaFlux';
+  const warn = !d.activeConfigured ? `
+    <div class="banner">
+      <span><strong>${activeName} is not configured.</strong> Add your ${activeName} API key and email (or switch gateway) before taking payments.</span>
+      <button class="btn small" type="button" id="go-setup">Open Payment setup</button>
+    </div>` : '';
+  view.innerHTML = `${warn}
+    <div class="stats">
+      <div class="stat"><span>Active gateway</span><b style="font-size:16px">${activeName}</b><span style="display:block;margin-top:4px;color:${d.activeConfigured ? 'var(--ok)' : 'var(--bad)'}">${d.activeConfigured ? 'Ready' : 'Missing keys'}</span></div>
+      <div class="stat"><span>Revenue</span><b>${money(d.revenue)}</b></div>
+      <div class="stat"><span>Tickets issued</span><b>${d.tickets}</b></div>
+      <div class="stat"><span>Paid</span><b>${d.completed}</b></div>
+      <div class="stat"><span>Pending</span><b>${d.pending}</b></div>
+      <div class="stat"><span>Failed</span><b>${d.failed}</b></div>
+      <div class="stat"><span>Emails sent</span><b>${d.emails}</b></div>
+    </div>
+    <p class="sub" style="margin-bottom:16px">Customers pay via M-Pesa STK prompt sent by ${activeName}. PesaFlux ${d.pesafluxConfigured ? 'ready' : 'not set'} · MegaPay ${d.megapayConfigured ? 'ready' : 'not set'}.</p>
+    <h2 style="font-size:15px;margin:0 0 10px">Recent bookings</h2>
+    ${paymentTable(d.recent || [], true)}`;
+  const go = $('#go-setup');
+  if (go) go.addEventListener('click', () => open('settings'));
+  wirePaymentActions();
+}
+
+function paymentTable(rows, ticketLink) {
+  if (!rows.length) return '<p class="sub">Nothing here yet.</p>';
+  return `<table><thead><tr><th>When</th><th>Guest</th><th>Tickets</th><th>Amount</th><th>Gateway</th><th>Status</th><th></th></tr></thead><tbody>
+    ${rows.map((o) => `<tr>
+      <td>${esc(when(o.createdAt))}<br><span class="sub">${esc(o.reference)}</span>${o.txId ? `<br><span class="sub" style="font-size:11px">${esc(o.txId)}</span>` : ''}</td>
+      <td>${esc(o.firstName)} ${esc(o.lastName)}<br><span class="sub">${esc(o.email)}<br>${esc(o.phone)}</span></td>
+      <td>${esc(o.qty)} × ${esc(o.level)}<br><span class="sub">Section ${esc(o.section)}</span></td>
+      <td>${money(o.amount)}<br><span class="sub">${esc(o.receipt || '')}</span></td>
+      <td>${o.provider === 'megapay' ? 'MegaPay' : 'PesaFlux'}</td>
+      <td>${pill(o.status)}${o.failureReason ? `<br><span class="sub" style="color:var(--bad)">${esc(o.failureReason)}</span>` : ''}${o.status === 'completed' ? `<br><span class="sub">${o.emailSent ? 'Email sent' : (o.emailError ? 'Email: ' + esc(o.emailError) : 'Email pending')}</span>` : ''}</td>
+      <td><div class="acts">${ticketLink && o.status === 'completed' ? `<a href="/api/ticket?ref=${encodeURIComponent(o.reference)}" target="_blank">Open ticket</a>` : ''}${o.status === 'completed' && !o.emailSent ? `<button class="btn ghost small" data-resend-ref="${esc(o.reference)}" type="button">Resend email</button>` : ''}${o.status === 'pending' ? `<button class="btn ghost small" data-check-tx="${esc(o.txId)}" type="button">Check status</button>` : ''}</div></td>
+    </tr>`).join('')}
+  </tbody></table>`;
+}
+
+function wirePaymentActions() {
+  view.querySelectorAll('[data-check-tx]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Checking…';
+      try {
+        await api('/api/admin/check-payment', { method: 'POST', body: JSON.stringify({ txId: btn.dataset.checkTx }) });
+        open(current);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Check status';
+        alert(err.message);
+      }
+    });
+  });
+  view.querySelectorAll('[data-resend-ref]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        await api('/api/admin/resend-ticket', { method: 'POST', body: JSON.stringify({ ref: btn.dataset.resendRef }) });
+        open(current);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = 'Resend email';
+        alert(err.message);
+      }
+    });
+  });
+}
+
+async function renderPayments() {
+  const d = await api('/api/admin/payments');
+  let filterStatus = 'all';
+  view.innerHTML = `<div class="tools">
+    <input id="q" placeholder="Search name, phone, reference" style="max-width:300px">
+    <div class="tabs" id="p-tabs">
+      <button type="button" class="tab on" data-status="all">All (${d.payments.length})</button>
+      <button type="button" class="tab" data-status="completed">Paid (${d.payments.filter((o) => o.status === 'completed').length})</button>
+      <button type="button" class="tab" data-status="pending">Pending (${d.payments.filter((o) => o.status === 'pending').length})</button>
+      <button type="button" class="tab" data-status="failed">Failed (${d.payments.filter((o) => o.status === 'failed').length})</button>
+    </div>
+  </div><div id="plist"></div>`;
+  const draw = () => {
+    const q = $('#q').value.trim().toLowerCase();
+    const rows = d.payments.filter((o) => {
+      if (filterStatus !== 'all' && o.status !== filterStatus) return false;
+      return !q || JSON.stringify(o).toLowerCase().includes(q);
+    });
+    $('#plist').innerHTML = paymentTable(rows, true);
+    wirePaymentActions();
+  };
+  $('#q').addEventListener('input', draw);
+  view.querySelectorAll('#p-tabs .tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      filterStatus = tab.dataset.status;
+      view.querySelectorAll('#p-tabs .tab').forEach((t) => t.classList.toggle('on', t === tab));
+      draw();
+    });
+  });
+  draw();
+}
+
+async function renderTickets() {
+  const d = await api('/api/admin/tickets');
+  view.innerHTML = paymentTable(d.tickets, true);
+  wirePaymentActions();
+}
+
+async function renderPrices() {
+  const d = await api('/api/admin/prices');
+  prices = d.tiers;
+  view.innerHTML = `<p class="sub">These prices are what checkout charges. Saving updates the seat page on the next load.</p>
+    <form id="price-form">${prices.map((t, i) => `
+      <div class="tier">
+        <strong>${esc(t.desc || t.level)}</strong>
+        <div class="row">
+          <div><label>Price (KSh)</label><input data-i="${i}" data-k="price" type="number" min="1" value="${t.price}"></div>
+          <div><label>Level name</label><input data-i="${i}" data-k="level" value="${esc(t.level)}"></div>
+        </div>
+        <label>Description</label><input data-i="${i}" data-k="desc" value="${esc(t.desc)}">
+        <label>Sections</label><input data-i="${i}" data-k="sections" value="${esc((t.sections || []).join(', '))}">
+      </div>`).join('')}
+      <p class="err" id="price-err"></p>
+      <button class="btn" type="submit">Save prices</button>
+    </form>`;
+  $('#price-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const next = prices.map((t) => ({ ...t }));
+    $('#price-form').querySelectorAll('input[data-k]').forEach((input) => {
+      const tier = next[Number(input.dataset.i)];
+      if (input.dataset.k === 'sections') tier.sections = input.value.split(',').map((s) => s.trim()).filter(Boolean);
+      else if (input.dataset.k === 'price') tier.price = Number(input.value);
+      else tier[input.dataset.k] = input.value;
+    });
+    const errEl = $('#price-err');
+    const submitBtn = $('#price-form button[type="submit"]');
+    submitBtn.disabled = true;
+    errEl.style.color = '';
+    errEl.textContent = '';
+    try {
+      const saved = await api('/api/admin/prices', { method: 'PUT', body: JSON.stringify({ tiers: next }) });
+      prices = saved.tiers;
+      errEl.textContent = 'Saved.';
+      errEl.style.color = 'var(--ok)';
+    } catch (err) {
+      errEl.style.color = 'var(--bad)';
+      errEl.textContent = err.message;
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+}
+
+async function renderEmails() {
+  const d = await api('/api/admin/emails');
+  if (!d.emails.length) { view.innerHTML = '<p class="sub">No emails yet. A ticket email is logged when a payment completes.</p>'; return; }
+  view.innerHTML = `<table><thead><tr><th>When</th><th>To</th><th>Subject</th><th>Status</th><th></th></tr></thead><tbody>
+    ${d.emails.map((e) => `<tr>
+      <td>${esc(when(e.at))}</td>
+      <td>${esc(e.to)}</td>
+      <td>${esc(e.subject)}${e.error ? `<br><span class="sub">${esc(e.error)}</span>` : ''}</td>
+      <td>${pill(e.status)}</td>
+      <td>
+        <button class="btn ghost small" data-preview="${esc(e.reference)}" type="button">View</button>
+        <button class="btn small" data-resend="${esc(e.reference)}" type="button">Resend</button>
+      </td>
+    </tr>`).join('')}
+  </tbody></table>`;
+  view.querySelectorAll('[data-preview]').forEach((btn) => btn.addEventListener('click', () => preview(btn.dataset.preview)));
+  view.querySelectorAll('[data-resend]').forEach((btn) => btn.addEventListener('click', () => resend(btn)));
+}
+
+function preview(ref) {
+  const wrap = document.createElement('div');
+  wrap.className = 'modal';
+  wrap.innerHTML = `<div style="width:min(720px,100%)"><div style="display:flex;justify-content:flex-end;margin-bottom:8px"><button class="btn ghost small" type="button">Close</button></div><iframe class="frame" src="/api/admin/email-preview?ref=${encodeURIComponent(ref)}"></iframe></div>`;
+  wrap.querySelector('button').addEventListener('click', () => wrap.remove());
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+  document.body.appendChild(wrap);
+}
+
+async function resend(btn) {
+  btn.disabled = true;
+  try {
+    await api('/api/admin/resend-ticket', { method: 'POST', body: JSON.stringify({ ref: btn.dataset.resend }) });
+    open('emails');
+  } catch (err) {
+    btn.disabled = false;
+    alert(err.message);
+  }
+}
+
+async function renderSettings() {
+  const s = await api('/api/admin/settings');
+  view.innerHTML = `<form id="settings" class="card" style="width:min(640px,100%)">
+    <p class="sub">PesaFlux is the default. Customers still approve an M-Pesa prompt on their phone. Leave a key blank to keep the one already saved.</p>
+    <label>Active gateway</label>
+    <select name="provider">
+      <option value="pesaflux" ${s.provider === 'pesaflux' ? 'selected' : ''}>PesaFlux (default)</option>
+      <option value="megapay" ${s.provider === 'megapay' ? 'selected' : ''}>MegaPay</option>
+    </select>
+    <h2 style="font-size:16px;margin:22px 0 0">PesaFlux ${s.pesaflux.configured ? '· configured ' + esc(s.pesaflux.apiKeyHint) : '· not configured'}</h2>
+    <label>Account email</label><input name="pesafluxEmail" value="${esc(s.pesaflux.email)}" placeholder="you@pesaflux.co.ke">
+    <label>API key</label><input name="pesafluxKey" placeholder="${s.pesaflux.apiKeyHint || 'Paste key from Linked Accounts'}" autocomplete="off">
+    <h2 style="font-size:16px;margin:22px 0 0">MegaPay ${s.megapay.configured ? '· configured ' + esc(s.megapay.apiKeyHint) : '· not configured'}</h2>
+    <label>Account email</label><input name="megapayEmail" value="${esc(s.megapay.email)}" placeholder="you@email.com">
+    <label>API key</label><input name="megapayKey" placeholder="${s.megapay.apiKeyHint || 'Paste MegaPay API key'}" autocomplete="off">
+    <h2 style="font-size:16px;margin:22px 0 0">Ticket email ${s.resendConfigured ? '· ' + esc(s.resendHint) : ''}</h2>
+    <label>From address</label><input name="fromEmail" value="${esc(s.fromEmail)}">
+    <label>Resend API key</label><input name="resendApiKey" placeholder="Leave blank to keep" autocomplete="off">
+    <label>New dashboard password</label><input name="adminPassword" type="password" placeholder="Leave blank to keep" autocomplete="new-password">
+    <p class="sub">Webhook URL for PesaFlux and MegaPay: <code>${location.origin}/api/webhook</code></p>
+    <p class="err" id="set-err"></p>
+    <button class="btn" type="submit">Save setup</button>
+  </form>`;
+  $('#settings').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    const body = {
+      provider: f.provider.value,
+      pesaflux: { email: f.pesafluxEmail.value.trim(), apiKey: f.pesafluxKey.value.trim() },
+      megapay: { email: f.megapayEmail.value.trim(), apiKey: f.megapayKey.value.trim() },
+      fromEmail: f.fromEmail.value.trim(),
+    };
+    if (f.resendApiKey.value.trim()) body.resendApiKey = f.resendApiKey.value.trim();
+    if (f.adminPassword.value) body.adminPassword = f.adminPassword.value;
+    const errEl = $('#set-err');
+    const submitBtn = $('#settings button[type="submit"]');
+    submitBtn.disabled = true;
+    errEl.style.color = '';
+    errEl.textContent = '';
+    try {
+      await api('/api/admin/settings', { method: 'PUT', body: JSON.stringify(body) });
+      errEl.style.color = 'var(--ok)';
+      errEl.textContent = 'Saved.';
+      setTimeout(() => open('settings'), 400);
+    } catch (err) {
+      errEl.style.color = 'var(--bad)';
+      errEl.textContent = err.message;
+    } finally {
+      submitBtn.disabled = false;
+    }
+  });
+}
+
+api('/api/admin/session').then(() => { showApp(); open('overview'); }).catch(() => showLogin());
+</script>
+</body>
+</html>

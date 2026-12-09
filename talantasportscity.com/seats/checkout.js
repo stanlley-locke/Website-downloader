@@ -13,7 +13,7 @@
   const MATCH = { date: 'Tue 5 Jan 2027', time: '11:00', venue: 'Raila Odinga International Stadium, Nairobi' };
 
   /* ── PRICE TIERS ────────────────────────────────────────────────────────── */
-  const PRICE_TIERS = [
+  let PRICE_TIERS = [
     { price: 2500,  label: 'KSh 2,500',  level: 'Level 3', levelKey: 'L3', desc: 'Upper tier (value)',   sections: ['401','402','404','422','423','424','425','426'] },
     { price: 3500,  label: 'KSh 3,500',  level: 'Level 3', levelKey: 'L3', desc: 'Upper tier (mid)',     sections: ['407','408','409','410','413','427','428','429','430'] },
     { price: 5000,  label: 'KSh 5,000',  level: 'Level 3', levelKey: 'L3', desc: 'Upper tier (front)',   sections: ['405','406','416','417','418','419','420','421'] },
@@ -25,16 +25,26 @@
 
   /* ── STATE ──────────────────────────────────────────────────────────────── */
   let selectedTier = null;      // PRICE_TIERS item
+  let selectedSection = null;   // Optional specific section clicked
   let ticketQty = 1;
-  let currentModal = null;      // 'checkout' | 'pending' | 'success'
+  let currentModal = null;      // 'checkout' | 'pending' | 'success' | 'failed'
   let paymentTxId = null;
   let paymentRef = null;
   let pollInterval = null;
   let countdownInterval = null;
   let resendCountdown = 60;
+  let lastCheckout = null;      // { fname, lname, phone, email, payload }
 
   /* ── FORMAT HELPERS ─────────────────────────────────────────────────────── */
   function fmt(n) { return 'KSh ' + n.toLocaleString('en-KE'); }
+
+  async function loadPrices() {
+    try {
+      const res = await fetch(`${WORKER_URL}/api/prices`);
+      const data = await res.json();
+      if (Array.isArray(data.tiers) && data.tiers.length) PRICE_TIERS = data.tiers;
+    } catch (_) { /* keep the built-in prices */ }
+  }
   function fmtTotal(price, qty) { return fmt((price + SERVICE_FEE) * qty); }
 
   /* ── INJECT CSS ─────────────────────────────────────────────────────────── */
@@ -201,8 +211,9 @@
     document.getElementById('tsc-buy-btn').addEventListener('click', openCheckoutModal);
   }
 
-  function selectTier(idx) {
+  function selectTier(idx, sectionId) {
     selectedTier = PRICE_TIERS[idx];
+    selectedSection = sectionId || null;
 
     // Update UI
     document.querySelectorAll('.tsc-tier').forEach((b, i) => b.classList.toggle('active', i === idx));
@@ -292,11 +303,11 @@
     <div class="tsc-row">
       <div class="tsc-field">
         <label for="tsc-fname">First name</label>
-        <input type="text" id="tsc-fname" autocomplete="given-name" placeholder="Janet" required>
+        <input type="text" id="tsc-fname" autocomplete="given-name" placeholder="Janet" value="${lastCheckout ? lastCheckout.fname.replace(/"/g, '&quot;') : ''}" required>
       </div>
       <div class="tsc-field">
         <label for="tsc-lname">Last name</label>
-        <input type="text" id="tsc-lname" autocomplete="family-name" placeholder="Kitsao" required>
+        <input type="text" id="tsc-lname" autocomplete="family-name" placeholder="Kitsao" value="${lastCheckout ? lastCheckout.lname.replace(/"/g, '&quot;') : ''}" required>
       </div>
     </div>
 
@@ -308,7 +319,7 @@
             +254
             <svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5H7z"/></svg>
           </span>
-          <input class="tsc-phone-input" type="tel" id="tsc-phone" autocomplete="tel" placeholder="712 345 678" inputmode="numeric" maxlength="12">
+          <input class="tsc-phone-input" type="tel" id="tsc-phone" autocomplete="tel" placeholder="712 345 678" inputmode="numeric" maxlength="12" value="${lastCheckout ? lastCheckout.phone.replace(/"/g, '&quot;') : ''}">
         </div>
       </div>
     </div>
@@ -316,7 +327,7 @@
     <div class="tsc-row full">
       <div class="tsc-field">
         <label for="tsc-email">E-mail</label>
-        <input type="email" id="tsc-email" autocomplete="email" placeholder="janet@gmail.com" required>
+        <input type="email" id="tsc-email" autocomplete="email" placeholder="janet@gmail.com" value="${lastCheckout ? lastCheckout.email.replace(/"/g, '&quot;') : ''}" required>
       </div>
     </div>
 
@@ -419,20 +430,24 @@
     const email = document.getElementById('tsc-email').value.trim();
     const total = (selectedTier.price + SERVICE_FEE) * ticketQty;
 
+    const payload = {
+      amount: selectedTier.price * ticketQty,
+      tierIndex: PRICE_TIERS.indexOf(selectedTier),
+      phone,
+      email,
+      firstName: fname,
+      lastName: lname,
+      section: selectedSection && selectedTier.sections.includes(selectedSection) ? selectedSection : selectedTier.sections[0],
+      level: selectedTier.level,
+      qty: ticketQty,
+    };
+    lastCheckout = { fname, lname, phone, email, payload };
+
     try {
       const res = await fetch(`${WORKER_URL}/api/initiate-payment`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          amount: selectedTier.price * ticketQty,
-          phone,
-          email,
-          firstName: fname,
-          lastName: lname,
-          section: selectedTier.sections[0],
-          level: selectedTier.level,
-          qty: ticketQty,
-        }),
+        body: JSON.stringify(payload),
       });
 
       const data = await res.json();
@@ -525,6 +540,29 @@
       }
     }, 1000);
 
+    // Resend prompt
+    const resendBtn = document.getElementById('tsc-resend-btn');
+    resendBtn.addEventListener('click', async () => {
+      if (!lastCheckout || resendBtn.disabled) return;
+      resendBtn.disabled = true;
+      resendBtn.textContent = 'Sending another prompt…';
+      try {
+        const res = await fetch(`${WORKER_URL}/api/initiate-payment`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(lastCheckout.payload),
+        });
+        const data = await res.json();
+        if (!data.success) throw new Error(data.error || 'Could not send prompt');
+        paymentTxId = data.txId;
+        paymentRef = data.reference;
+        openPendingModal({ fname: lastCheckout.fname, phone: lastCheckout.phone, total: data.totalAmount || total });
+      } catch (e) {
+        resendBtn.disabled = false;
+        resendBtn.innerHTML = `${e.message || 'Send failed'} · <strong>Try again</strong>`;
+      }
+    });
+
     // Poll
     startPolling(total);
   }
@@ -541,11 +579,29 @@
           openSuccessModal({ total: data.amount || total, receipt: data.receipt, reference: data.reference });
         } else if (data.status === 'failed') {
           stopPolling();
-          alert('Payment was not completed: ' + (data.reason || 'Please try again.'));
-          closeModal();
+          openFailedModal(data.reason || 'The M-Pesa prompt was cancelled or timed out.');
         }
       } catch { /* network error, keep polling */ }
     }, 3000);
+  }
+
+  function openFailedModal(reason) {
+    closeModal(false);
+    currentModal = 'failed';
+    const overlay = createOverlay();
+    overlay.innerHTML = `
+<div class="tsc-modal" role="dialog" aria-modal="true" aria-label="Payment not completed">
+  <button class="tsc-close" id="tsc-modal-close" aria-label="Close">×</button>
+  <div class="tsc-modal-body" style="padding-top:28px;text-align:center">
+    <div style="width:56px;height:56px;border-radius:50%;background:#FCEDEB;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;color:#A3190F;font-size:26px;font-weight:800">!</div>
+    <div class="tsc-success-title">Payment not completed</div>
+    <p class="tsc-success-sub" style="margin-bottom:20px">${String(reason).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]))}</p>
+    <button class="tsc-continue-btn" id="tsc-retry-btn" type="button">Try again</button>
+  </div>
+</div>`;
+    document.body.appendChild(overlay);
+    document.getElementById('tsc-modal-close').addEventListener('click', closeModal);
+    document.getElementById('tsc-retry-btn').addEventListener('click', openCheckoutModal);
   }
 
   function stopPolling() {
@@ -645,6 +701,9 @@
       // Platinum
       'Platinum':20000,'Platinum2':20000,'Platinum1':0,
     };
+    PRICE_TIERS.forEach((t) => {
+      (t.sections || []).forEach((id) => { SECTION_PRICES[id] = t.price; });
+    });
 
     document.querySelectorAll('.sp_card').forEach(card => {
       const nm = card.querySelector('.sp_cname');
@@ -674,9 +733,10 @@
         // Click badge → select that tier and open checkout
         badge.addEventListener('click', e => {
           e.stopPropagation();
-          const tier = PRICE_TIERS.findIndex(t => t.price === price);
+          let tier = PRICE_TIERS.findIndex(t => Array.isArray(t.sections) && t.sections.includes(sectionId));
+          if (tier < 0) tier = PRICE_TIERS.findIndex(t => t.price === price);
           if (tier >= 0) {
-            selectTier(tier);
+            selectTier(tier, sectionId);
             openCheckoutModal();
           }
         });
@@ -708,9 +768,10 @@
   }
 
   /* ── BOOT ───────────────────────────────────────────────────────────────── */
-  function init() {
+  async function init() {
     injectStyles();
     exposeMapData();
+    await loadPrices();
 
     // Wait for map to be rendered
     const ready = () => {
