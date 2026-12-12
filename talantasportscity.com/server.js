@@ -119,9 +119,12 @@ http.createServer(async (req, res) => {
     if (!file) file = tryFile(path.join(ROOT, raw.replace('/media/', '/_next/static/media/')));
   }
 
-  // 3. Directory index
+  // 3. Directory index & clean URL fallback (/about → /about.html)
   if (!file) {
     file = tryFile(path.join(ROOT, decoded, 'index.html'));
+  }
+  if (!file && !path.extname(decoded)) {
+    file = tryFile(path.join(ROOT, decoded.replace(/\/+$/, '') + '.html'));
   }
 
   // 4. %3F + query string as suffix (e.g. /path?foo=bar → /path%3Ffoo=bar)

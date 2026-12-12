@@ -140,6 +140,7 @@ export interface OrderRecord {
   qty: number;
   unitAmount?: number;
   totalAmount: number;
+  items?: Array<{ tierIndex: number; section: string; level: string; unitPrice: number; qty: number }>;
   status: string;
   receipt?: string;
   failureReason?: string;

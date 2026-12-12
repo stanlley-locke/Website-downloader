@@ -1,51 +1,162 @@
 /**
- * Talanta Sports City — Ticket Checkout Flow
- * Handles: price selection, checkout modal, payment pending, payment success
+ * Talanta Sports City — Ticket Checkout Flow & Header Controls
+ * Supports multi-seat & multi-section selection with live price calculation,
+ * Skyboxes, theme switcher, back button, and M-Pesa STK checkout.
  */
 (function () {
   'use strict';
 
-  /* ── CONFIGURATION ──────────────────────────────────────────────────────── */
-  // Worker URL: use production worker or local fallback
-  // Same-origin API (Cloudflare Worker serves site + /api/*, local server.js proxies)
   const WORKER_URL = window.location.origin;
   const SERVICE_FEE = 0;
   const MATCH = { date: 'Tue 5 Jan 2027', time: '11:00', venue: 'Raila Odinga International Stadium, Nairobi' };
 
-  /* ── PRICE TIERS ────────────────────────────────────────────────────────── */
+  /* ── FALLBACK PRICE TIERS (overridden by /api/prices) ───────────────────── */
   let PRICE_TIERS = [
-    { price: 2500,  label: 'KSh 2,500',  level: 'Level 3', levelKey: 'L3', desc: 'Upper tier (value)',   sections: ['401','402','404','422','423','424','425','426'] },
-    { price: 3500,  label: 'KSh 3,500',  level: 'Level 3', levelKey: 'L3', desc: 'Upper tier (mid)',     sections: ['407','408','409','410','413','427','428','429','430'] },
-    { price: 5000,  label: 'KSh 5,000',  level: 'Level 3', levelKey: 'L3', desc: 'Upper tier (front)',   sections: ['405','406','416','417','418','419','420','421'] },
-    { price: 8000,  label: 'KSh 8,000',  level: 'Level 3', levelKey: 'L3', desc: 'Upper tier (premium)', sections: ['432','434','435'] },
-    { price: 10000, label: 'KSh 10,000', level: 'Level 2', levelKey: 'L2', desc: 'Middle tier',          sections: ['201','202','203','204','205','206','207','208','209','210','211','212','213','214','215','216','217','218','219','220'] },
-    { price: 15000, label: 'KSh 15,000', level: 'Level 1', levelKey: 'L1', desc: 'Lower tier (premium)', sections: ['101','102','103','104','106','107','108','109','112','113','114','115','116','117','118','120','121','122','123','124','126','127'] },
-    { price: 20000, label: 'KSh 20,000', level: 'Platinum',levelKey: 'PL', desc: 'VIP Platinum',         sections: ['Platinum','Platinum2'] },
+    { price: 2500,  label: 'KSh 2,500',  level: 'Level 3',  levelKey: 'L3', desc: 'Upper tier (value)',   enabled: true, sections: ['401','402','404','422','423','424','425','426'] },
+    { price: 3500,  label: 'KSh 3,500',  level: 'Level 3',  levelKey: 'L3', desc: 'Upper tier (mid)',     enabled: true, sections: ['407','408','409','410','411','413','427','428','429','430'] },
+    { price: 5000,  label: 'KSh 5,000',  level: 'Level 3',  levelKey: 'L3', desc: 'Upper tier (front)',   enabled: true, sections: ['405','406','416','417','418','419','420','421'] },
+    { price: 8000,  label: 'KSh 8,000',  level: 'Level 3',  levelKey: 'L3', desc: 'Upper tier (premium)', enabled: true, sections: ['432','434','435'] },
+    { price: 10000, label: 'KSh 10,000', level: 'Level 2',  levelKey: 'L2', desc: 'Middle tier',          enabled: true, sections: ['201','202','203','204','205','206','207','208','209','210','211','212','213','214','215','216','217','218','219','220'] },
+    { price: 15000, label: 'KSh 15,000', level: 'Level 1',  levelKey: 'L1', desc: 'Lower tier (premium)', enabled: true, sections: ['101','102','103','104','106','107','108','109','112','113','114','115','116','117','118','120','121','122','123','124','126','127'] },
+    { price: 15000, label: 'KSh 15,000', level: 'Gold',     levelKey: 'GD', desc: 'Gold hospitality',     enabled: true, sections: ['GoldF01','GoldF02','GoldF03','GoldF04','GoldF05'] },
+    { price: 20000, label: 'KSh 20,000', level: 'Platinum', levelKey: 'PL', desc: 'VIP Platinum',         enabled: true, sections: ['Platinum','Platinum2'] },
+    { price: 35000, label: 'KSh 35,000', level: 'Skyboxes', levelKey: 'SB', desc: 'Private Skybox Suite', enabled: true, sections: Array.from({ length: 50 }, (_, i) => String(301 + i)) },
   ];
+  window._TSC_TIERS = PRICE_TIERS;
 
   /* ── STATE ──────────────────────────────────────────────────────────────── */
-  let selectedTier = null;      // PRICE_TIERS item
-  let selectedSection = null;   // Optional specific section clicked
-  let ticketQty = 1;
-  let currentModal = null;      // 'checkout' | 'pending' | 'success' | 'failed'
+  let activeTierIdx = -1;
+  let cart = []; // [{ tierIndex, section, level, unitPrice, qty }]
+  let currentModal = null;
   let paymentTxId = null;
   let paymentRef = null;
   let pollInterval = null;
   let countdownInterval = null;
   let resendCountdown = 60;
-  let lastCheckout = null;      // { fname, lname, phone, email, payload }
+  let lastCheckout = null;
 
-  /* ── FORMAT HELPERS ─────────────────────────────────────────────────────── */
-  function fmt(n) { return 'KSh ' + n.toLocaleString('en-KE'); }
+  /* ── HELPERS ────────────────────────────────────────────────────────────── */
+  function fmt(n) { return 'KSh ' + Number(n || 0).toLocaleString('en-KE'); }
+  function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  function enabledTiers() { return PRICE_TIERS.filter(t => t.enabled !== false); }
+
+  function formatSectionName(id) {
+    if (!id) return '';
+    if (/^3\d\d$/.test(id)) return 'Skybox ' + id;
+    if (id.startsWith('GoldF')) return id.replace('GoldF', 'Gold F');
+    if (id === 'Platinum2') return 'Platinum 2';
+    if (id === 'Platinum1') return 'Platinum 1';
+    if (id === 'Platinum') return 'Platinum';
+    return 'Section ' + id;
+  }
+
+  function findTierForSection(sectionId) {
+    return PRICE_TIERS.find(t => t.enabled !== false && Array.isArray(t.sections) && t.sections.includes(sectionId)) || null;
+  }
+
+  function cartStats() {
+    let seats = 0;
+    let total = 0;
+    for (const item of cart) {
+      seats += item.qty;
+      total += (item.unitPrice + SERVICE_FEE) * item.qty;
+    }
+    return { seats, total };
+  }
 
   async function loadPrices() {
     try {
       const res = await fetch(`${WORKER_URL}/api/prices`);
       const data = await res.json();
-      if (Array.isArray(data.tiers) && data.tiers.length) PRICE_TIERS = data.tiers;
-    } catch (_) { /* keep the built-in prices */ }
+      if (Array.isArray(data.tiers) && data.tiers.length) {
+        PRICE_TIERS = data.tiers;
+        window._TSC_TIERS = PRICE_TIERS;
+      }
+    } catch (_) { /* keep fallback */ }
   }
-  function fmtTotal(price, qty) { return fmt((price + SERVICE_FEE) * qty); }
+
+  /* ── THEME, BACK & SHARE CONTROLS ───────────────────────────────────────── */
+  function currentTheme() {
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark' || attr === 'light') return attr;
+    return (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+  }
+
+  function syncThemeButton() {
+    const btn = document.querySelector('[data-testid="bar-theme"]');
+    if (!btn) return;
+    const isDark = currentTheme() === 'dark';
+    btn.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+    btn.title = isDark ? 'Switch to light theme' : 'Switch to dark theme';
+    btn.innerHTML = isDark
+      ? '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"></circle><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8" stroke="currentColor" stroke-width="2"></path></svg>'
+      : '<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path></svg>';
+  }
+
+  function wireHeaderControls() {
+    const backBtn = document.querySelector('[data-testid="bar-back"]');
+    if (backBtn && !backBtn.dataset.wired) {
+      backBtn.dataset.wired = '1';
+      backBtn.addEventListener('click', () => {
+        try {
+          if (history.length > 1 && document.referrer && new URL(document.referrer).origin === location.origin) {
+            history.back();
+            return;
+          }
+        } catch (_) {}
+        window.location.href = '/index.html';
+      });
+    }
+
+    const themeBtn = document.querySelector('[data-testid="bar-theme"]');
+    if (themeBtn && !themeBtn.dataset.wired) {
+      themeBtn.dataset.wired = '1';
+      syncThemeButton();
+      themeBtn.addEventListener('click', () => {
+        const next = currentTheme() === 'dark' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', next);
+        try { localStorage.setItem('tsc-theme', next); } catch (_) {}
+        syncThemeButton();
+        if (typeof window._updateMapTheme === 'function') window._updateMapTheme();
+      });
+    }
+
+    const shareBtn = document.querySelector('[data-testid="bar-share"]');
+    if (shareBtn && !shareBtn.dataset.wired) {
+      shareBtn.dataset.wired = '1';
+      shareBtn.addEventListener('click', async () => {
+        const url = window.location.href;
+        if (navigator.share) {
+          try { await navigator.share({ title: 'Bayern Munich vs Ajax — Talanta Sports City', url }); return; } catch (_) {}
+        }
+        try {
+          await navigator.clipboard.writeText(url);
+          showToast('Link copied');
+        } catch (_) {
+          showToast('Copy URL from address bar');
+        }
+      });
+    }
+
+    const accountLink = document.querySelector('[data-testid="bar-account"]');
+    if (accountLink) {
+      accountLink.setAttribute('href', '/account/tickets.html');
+    }
+  }
+
+  function showToast(msg) {
+    let t = document.getElementById('tsc-toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'tsc-toast';
+      t.className = 'sp_toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = msg;
+    t.classList.add('on');
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove('on'), 2200);
+  }
 
   /* ── INJECT CSS ─────────────────────────────────────────────────────────── */
   function injectStyles() {
@@ -53,26 +164,43 @@
     const s = document.createElement('style');
     s.id = 'tsc-checkout-css';
     s.textContent = `
-/* ── Price tier panel (replaces sp_lhead content) ── */
 #tsc-price-rail{padding:0;width:100%}
-#tsc-price-rail .tsc-tier-label{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--sp-muted,#6b7280);margin:10px 0 8px;display:block}
-#tsc-tier-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
-.tsc-tier{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:9px 6px;border-radius:2px!important;border:1.5px solid var(--sp-line,#e6e7ea);background:var(--surface,#fff);cursor:pointer;transition:border-color .15s,background .15s;text-align:center;min-height:56px}
+#tsc-price-rail .tsc-tier-label{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--sp-muted,#6b7280);margin:8px 0 6px;display:block}
+#tsc-tier-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+.tsc-tier{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:8px 5px;border-radius:2px!important;border:1.5px solid var(--sp-line,#e6e7ea);background:var(--surface,#fff);cursor:pointer;transition:border-color .15s,background .15s;text-align:center;min-height:50px}
 .tsc-tier:hover{border-color:var(--primary,#0A7A3D)}
 .tsc-tier.active{border-color:var(--primary,#0A7A3D);background:var(--ok-bg,#E8F3EC)}
 .tsc-tier .tsc-price{font-size:12px;font-weight:800;color:var(--sp-ink,#101820);line-height:1.2}
-.tsc-tier .tsc-level{font-size:10px;color:var(--sp-muted,#6b7280);margin-top:2px}
+.tsc-tier .tsc-level{font-size:10px;color:var(--sp-muted,#6b7280);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+#tsc-sec-row{margin:6px 0 10px;display:none}
+#tsc-sec-row.open{display:block}
+#tsc-sec-chips{display:flex;gap:5px;flex-wrap:wrap;max-height:70px;overflow-y:auto;padding:2px 0}
+.tsc-sec-chip{padding:4px 8px;font-size:11px;font-weight:700;border:1px solid var(--sp-line,#e6e7ea);background:var(--surface,#fff);color:var(--sp-ink,#101820);border-radius:2px!important;cursor:pointer}
+.tsc-sec-chip:hover{border-color:var(--primary,#0A7A3D)}
+.tsc-sec-chip.active{background:var(--primary,#0A7A3D);color:#fff;border-color:var(--primary,#0A7A3D)}
+#tsc-cart-box{display:none;flex-direction:column;gap:6px;margin:8px 0 10px;padding:8px 10px;background:var(--surface-2,#f7f8fa);border:1px solid var(--sp-line,#e6e7ea);border-radius:2px!important}
+#tsc-cart-box.open{display:flex}
+.tsc-cart-head{display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--sp-muted,#6b7280)}
+.tsc-cart-clear{background:none;border:0;padding:0;font-size:11px;font-weight:700;color:var(--sp-ink,#101820);text-decoration:underline;cursor:pointer;text-transform:none}
+.tsc-cart-list{display:flex;flex-direction:column;gap:6px;max-height:148px;overflow-y:auto}
+.tsc-cart-row{display:flex;align-items:center;gap:6px;font-size:12px;background:var(--surface,#fff);border:1px solid var(--sp-line,#e6e7ea);padding:6px 8px;border-radius:2px!important}
+.tsc-cart-info{flex:1;min-width:0}
+.tsc-cart-sec{font-weight:800;color:var(--sp-ink,#101820);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tsc-cart-sub{font-size:10.5px;color:var(--sp-muted,#6b7280)}
+.tsc-cart-qty{display:inline-flex;align-items:center;border:1px solid var(--sp-line,#e6e7ea);border-radius:2px!important;background:var(--surface-2,#f7f8fa)}
+.tsc-cart-qbtn{width:22px;height:22px;border:0;background:none;font-size:14px;font-weight:700;cursor:pointer;color:var(--sp-ink,#101820);display:flex;align-items:center;justify-content:center}
+.tsc-cart-qbtn:disabled{opacity:.35;cursor:default}
+.tsc-cart-qval{min-width:18px;text-align:center;font-size:12px;font-weight:800;color:var(--sp-ink,#101820)}
+.tsc-cart-price{font-weight:800;font-size:12px;color:var(--sp-ink,#101820);white-space:nowrap}
+.tsc-cart-rm{border:0;background:none;font-size:16px;line-height:1;color:var(--sp-muted,#6b7280);cursor:pointer;padding:0 2px}
+.tsc-cart-rm:hover{color:var(--bad,#A3190F)}
 #tsc-buy-bar{display:flex;flex-direction:column;gap:6px}
 #tsc-buy-btn{width:100%;height:44px;border:0;border-radius:2px!important;background:var(--primary,#0A7A3D);color:#fff;font-size:14px;font-weight:700;cursor:pointer;transition:background .12s;display:flex;align-items:center;justify-content:center;gap:6px}
-#tsc-buy-btn:hover{background:var(--primary-hover,#08652F)}
-#tsc-selection-info{font-size:12px;color:var(--sp-muted,#6b7280);text-align:center}
-#tsc-qty-wrap{display:inline-flex;align-items:center;border:1.5px solid var(--sp-line,#e6e7ea);border-radius:2px!important;background:var(--surface,#fff);padding:2px;align-self:flex-start}
-.tsc-qty-btn{width:28px;height:28px;border:0;background:none;font-size:17px;font-weight:700;cursor:pointer;color:var(--sp-ink,#101820);display:flex;align-items:center;justify-content:center;border-radius:2px!important}
-.tsc-qty-btn:hover:not(:disabled){background:var(--surface-2,#f0f0f0)}
-.tsc-qty-btn:disabled{opacity:.35;cursor:default}
-#tsc-qty-val{min-width:26px;text-align:center;font-size:14px;font-weight:800;color:var(--sp-ink,#101820)}
+#tsc-buy-btn:hover:not(:disabled){background:var(--primary-hover,#08652F)}
+#tsc-buy-btn:disabled{opacity:.55;cursor:not-allowed}
+#tsc-selection-info{font-size:12px;color:var(--sp-muted,#6b7280);text-align:center;min-height:16px}
 
-/* ── Modal overlay ── */
+/* Modal overlay */
 .tsc-overlay{position:fixed;inset:0;background:rgba(10,9,12,.65);z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px;backdrop-filter:blur(2px)}
 .tsc-modal{background:#fff;border-radius:2px!important;width:100%;max-width:440px;max-height:92dvh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.3);position:relative}
 .tsc-modal-header{padding:20px 20px 16px;border-bottom:1px solid #f0f0f0;position:sticky;top:0;background:#fff;z-index:1}
@@ -81,6 +209,8 @@
 .tsc-close{position:absolute;right:16px;top:16px;width:32px;height:32px;border:0;background:none;cursor:pointer;font-size:20px;color:#9ca3af;display:flex;align-items:center;justify-content:center;border-radius:2px!important}
 .tsc-close:hover{background:#f0f0f0;color:#374151}
 .tsc-modal-body{padding:20px}
+.tsc-summary-list{background:#f7f8fa;border:1px solid #e5e7eb;border-radius:2px!important;padding:8px 12px;margin-bottom:14px;display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.tsc-summary-item{display:flex;justify-content:space-between;gap:8px;color:#111827}
 .tsc-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
 .tsc-row.full{grid-template-columns:1fr}
 .tsc-field{display:flex;flex-direction:column;gap:4px}
@@ -140,17 +270,24 @@
 .tsc-dl-btn{width:100%;height:48px;border:0;border-radius:2px!important;background:#0A7A3D;color:#fff;font-size:15px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;margin-bottom:12px}
 .tsc-dl-btn:hover{background:#08652F;color:#fff}
 .tsc-view-link{display:block;text-align:center;font-size:14px;color:#0A7A3D;font-weight:600;text-decoration:none}
-/* Dark mode */
-:root[data-theme=dark] .tsc-modal,.tsc-modal-header{background:#18151C}
-:root[data-theme=dark] .tsc-modal-title,.tsc-pending-title,.tsc-success-title{color:#F5F1EA}
-:root[data-theme=dark] .tsc-field input,:root[data-theme=dark] .tsc-phone-wrap{background:#211D26;border-color:#2D2933;color:#F5F1EA}
+:root[data-theme=dark] .tsc-modal,:root[data-theme=dark] .tsc-modal-header{background:#18151C}
+:root[data-theme=dark] .tsc-modal-title,:root[data-theme=dark] .tsc-pending-title,:root[data-theme=dark] .tsc-success-title,:root[data-theme=dark] .tsc-pay-name{color:#F5F1EA}
+:root[data-theme=dark] .tsc-field input,:root[data-theme=dark] .tsc-phone-wrap,:root[data-theme=dark] .tsc-phone-input{background:#211D26;border-color:#2D2933;color:#F5F1EA}
+:root[data-theme=dark] .tsc-phone-code{background:#18151C;border-color:#2D2933;color:#CFC7BB}
 :root[data-theme=dark] .tsc-pay-card{background:#18151C;border-color:#2D2933}
 :root[data-theme=dark] .tsc-pay-card.selected{background:#12261B;border-color:#0A7A3D}
 :root[data-theme=dark] .tsc-total-row,:root[data-theme=dark] .tsc-paid-row{border-color:#2D2933}
-:root[data-theme=dark] .tsc-to-pay{background:#211D26}
+:root[data-theme=dark] .tsc-to-pay,:root[data-theme=dark] .tsc-summary-list{background:#211D26;border-color:#2D2933}
+:root[data-theme=dark] .tsc-summary-item{color:#F5F1EA}
 :root[data-theme=dark] .tsc-to-pay .v,:root[data-theme=dark] .tsc-total-row .tsc-tv,:root[data-theme=dark] .tsc-paid-row .v{color:#F5F1EA}
-:root[data-theme=dark] .tsc-tier{background:var(--surface,#18151C);border-color:var(--fill-line,#2D2933)}
+:root[data-theme=dark] .tsc-terms,:root[data-theme=dark] .tsc-step{color:#D6CFD8}
+:root[data-theme=dark] .tsc-tier,:root[data-theme=dark] .tsc-sec-chip,:root[data-theme=dark] .tsc-cart-row{background:var(--surface,#18151C);border-color:var(--fill-line,#2D2933)}
 :root[data-theme=dark] .tsc-tier.active{background:#12261B}
+@media(max-width:880px){
+  html .stpk .sp_mapbox,.sp_mapbox{background:var(--stpk-map,#eef1f6)!important}
+  #map-ctrl-row{background:var(--stpk-map,#eef1f6)!important;border-bottom-color:var(--fill-line,#d8dce4)!important}
+  #sp-imgmap{background:var(--stpk-map,#eef1f6)!important}
+}
 @media(max-width:480px){
   .tsc-modal{border-radius:2px!important 2px 0 0;max-height:95dvh}
   .tsc-overlay{align-items:flex-end;padding:0}
@@ -163,117 +300,217 @@
     document.head.appendChild(s);
   }
 
-  /* ── BUILD PRICE TIER UI ────────────────────────────────────────────────── */
+  /* ── CART ACTIONS ───────────────────────────────────────────────────────── */
+  function addOrToggleSection(sectionId, mode) {
+    const tier = findTierForSection(sectionId);
+    if (!tier) return;
+    const tierIdx = PRICE_TIERS.indexOf(tier);
+    activeTierIdx = tierIdx;
+
+    const existingIdx = cart.findIndex(i => i.section === sectionId);
+    if (existingIdx >= 0) {
+      if (mode === 'toggle') {
+        cart.splice(existingIdx, 1);
+      } else if (mode === 'inc') {
+        const stats = cartStats();
+        if (cart[existingIdx].qty < 10 && stats.seats < 20) cart[existingIdx].qty += 1;
+      }
+    } else {
+      const stats = cartStats();
+      if (stats.seats >= 20) {
+        showToast('Maximum 20 seats per booking');
+        return;
+      }
+      cart.push({
+        tierIndex: tierIdx,
+        section: sectionId,
+        level: tier.level,
+        unitPrice: tier.price,
+        qty: 1,
+      });
+    }
+    syncSelectionUI();
+  }
+
+  function setItemQty(sectionId, delta) {
+    const idx = cart.findIndex(i => i.section === sectionId);
+    if (idx < 0) return;
+    const stats = cartStats();
+    const next = cart[idx].qty + delta;
+    if (next <= 0) {
+      cart.splice(idx, 1);
+    } else if (next <= 10 && (delta < 0 || stats.seats < 20)) {
+      cart[idx].qty = next;
+    } else if (delta > 0) {
+      showToast('Maximum 20 seats per booking');
+    }
+    syncSelectionUI();
+  }
+
+  function syncSelectionUI() {
+    // Sync tier button highlights
+    document.querySelectorAll('.tsc-tier').forEach(b => {
+      b.classList.toggle('active', Number(b.dataset.tier) === activeTierIdx);
+    });
+
+    // Sync section chips for active tier
+    const tier = activeTierIdx >= 0 ? PRICE_TIERS[activeTierIdx] : null;
+    renderSectionChips(tier);
+
+    // Sync map & right-hand card highlights for ALL selected sections
+    const selectedIds = cart.map(i => i.section);
+    if (typeof window._setSelectedSections === 'function') window._setSelectedSections(selectedIds);
+    if (typeof window._setMapTierFilter === 'function') window._setMapTierFilter(tier);
+    document.querySelectorAll('.sp_card').forEach(c => {
+      c.classList.toggle('sel', !!c.dataset.section && selectedIds.includes(c.dataset.section));
+    });
+
+    // Render cart list
+    const box = document.getElementById('tsc-cart-box');
+    const list = document.getElementById('tsc-cart-list');
+    const countLbl = document.getElementById('tsc-cart-count');
+    const { seats, total } = cartStats();
+
+    if (box && list && countLbl) {
+      if (cart.length) {
+        box.classList.add('open');
+        countLbl.textContent = `Your selection (${seats} seat${seats > 1 ? 's' : ''})`;
+        list.innerHTML = cart.map(item => `
+          <div class="tsc-cart-row" data-sec="${esc(item.section)}">
+            <div class="tsc-cart-info">
+              <div class="tsc-cart-sec">${esc(formatSectionName(item.section))}</div>
+              <div class="tsc-cart-sub">${esc(item.level)} · ${fmt(item.unitPrice)}/seat</div>
+            </div>
+            <div class="tsc-cart-qty">
+              <button type="button" class="tsc-cart-qbtn" data-q="-1" aria-label="Remove one seat">−</button>
+              <span class="tsc-cart-qval">${item.qty}</span>
+              <button type="button" class="tsc-cart-qbtn" data-q="1" aria-label="Add one seat" ${item.qty >= 10 || seats >= 20 ? 'disabled' : ''}>+</button>
+            </div>
+            <span class="tsc-cart-price">${fmt(item.unitPrice * item.qty)}</span>
+            <button type="button" class="tsc-cart-rm" aria-label="Remove ${esc(formatSectionName(item.section))}">×</button>
+          </div>
+        `).join('');
+
+        list.querySelectorAll('.tsc-cart-row').forEach(row => {
+          const sec = row.dataset.sec;
+          row.querySelector('[data-q="-1"]').addEventListener('click', () => setItemQty(sec, -1));
+          row.querySelector('[data-q="1"]').addEventListener('click', () => setItemQty(sec, 1));
+          row.querySelector('.tsc-cart-rm').addEventListener('click', () => {
+            cart = cart.filter(i => i.section !== sec);
+            syncSelectionUI();
+          });
+        });
+      } else {
+        box.classList.remove('open');
+        list.innerHTML = '';
+      }
+    }
+
+    // Update main Buy button
+    const buyBtn = document.getElementById('tsc-buy-btn');
+    const buyLbl = document.getElementById('tsc-buy-label');
+    const infoEl = document.getElementById('tsc-selection-info');
+    if (buyBtn && buyLbl && infoEl) {
+      if (seats > 0) {
+        buyBtn.disabled = false;
+        buyLbl.textContent = `Checkout · ${seats} seat${seats > 1 ? 's' : ''} · ${fmt(total)}`;
+        const names = cart.map(i => `${formatSectionName(i.section)}${i.qty > 1 ? ' ×' + i.qty : ''}`).join(', ');
+        infoEl.textContent = names;
+      } else {
+        buyBtn.disabled = true;
+        buyLbl.textContent = 'Select sections on the map or above';
+        infoEl.textContent = 'Tap multiple sections or use + to add more seats';
+      }
+    }
+  }
+
+  /* ── BUILD PRICE TIER & MULTI-SEAT RAIL UI ──────────────────────────────── */
   function buildPriceTierUI() {
-    // The sp_lhead contains: Tickets counter + zone chips + Find my seats button
-    // We REPLACE its entire content with our price tier UI
     const lhead = document.querySelector('.sp_lhead');
     if (!lhead || document.getElementById('tsc-price-rail')) return;
 
-    // Clear sp_lhead entirely and replace with our UI
+    const visibleTiers = enabledTiers();
     lhead.innerHTML = `<div id="tsc-price-rail">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
         <span style="font-size:16px;font-weight:800;color:var(--sp-ink,#101820)">Tickets</span>
-        <div id="tsc-qty-wrap">
-          <button class="tsc-qty-btn" id="tsc-qty-minus" type="button" aria-label="Fewer tickets" disabled>−</button>
-          <span id="tsc-qty-val" aria-live="polite">1</span>
-          <button class="tsc-qty-btn" id="tsc-qty-plus" type="button" aria-label="More tickets">+</button>
-        </div>
+        <span style="font-size:11.5px;color:var(--sp-muted,#6b7280)">Select 1 or more seats</span>
       </div>
-      <div class="tsc-tier-label">Choose your ticket price</div>
+      <div class="tsc-tier-label">Choose a tier to browse sections</div>
       <div id="tsc-tier-grid">
-        ${PRICE_TIERS.map((t, i) => `
-          <button class="tsc-tier" data-tier="${i}" type="button" aria-label="${t.label} — ${t.level}">
-            <span class="tsc-price">${t.label}</span>
-            <span class="tsc-level">${t.level}</span>
-          </button>
-        `).join('')}
+        ${visibleTiers.map(t => {
+          const origIdx = PRICE_TIERS.indexOf(t);
+          return `<button class="tsc-tier" data-tier="${origIdx}" type="button" aria-label="${esc(t.label)} — ${esc(t.level)}">
+            <span class="tsc-price">${esc(t.label)}</span>
+            <span class="tsc-level">${esc(t.level)}</span>
+          </button>`;
+        }).join('')}
+      </div>
+      <div id="tsc-sec-row">
+        <div class="tsc-tier-label" style="margin-top:4px">Tap sections to add or remove</div>
+        <div id="tsc-sec-chips"></div>
+      </div>
+      <div id="tsc-cart-box">
+        <div class="tsc-cart-head">
+          <span id="tsc-cart-count">Your selection</span>
+          <button type="button" class="tsc-cart-clear" id="tsc-cart-clear">Clear all</button>
+        </div>
+        <div class="tsc-cart-list" id="tsc-cart-list"></div>
       </div>
       <div id="tsc-buy-bar">
-        <button id="tsc-buy-btn" type="button">
-          <span id="tsc-buy-label">Select a price above</span>
+        <button id="tsc-buy-btn" type="button" disabled>
+          <span id="tsc-buy-label">Select sections on the map or above</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
-        <div id="tsc-selection-info"></div>
+        <div id="tsc-selection-info">Tap multiple sections or use + to add more seats</div>
       </div>
     </div>`;
 
-    // Wire tier buttons
     lhead.querySelectorAll('.tsc-tier').forEach(btn => {
-      btn.addEventListener('click', () => selectTier(parseInt(btn.dataset.tier)));
+      btn.addEventListener('click', () => selectTier(parseInt(btn.dataset.tier, 10)));
     });
-
-    // Wire qty buttons
-    document.getElementById('tsc-qty-minus').addEventListener('click', () => { if (ticketQty > 1) { ticketQty--; updateQtyUI(); } });
-    document.getElementById('tsc-qty-plus').addEventListener('click', () => { if (ticketQty < 10) { ticketQty++; updateQtyUI(); } });
-
-    // Wire buy button
+    document.getElementById('tsc-cart-clear').addEventListener('click', () => {
+      cart = [];
+      syncSelectionUI();
+    });
     document.getElementById('tsc-buy-btn').addEventListener('click', openCheckoutModal);
   }
 
-  function selectTier(idx, sectionId) {
-    selectedTier = PRICE_TIERS[idx];
-    selectedSection = sectionId || null;
-
-    // Update UI
-    document.querySelectorAll('.tsc-tier').forEach((b, i) => b.classList.toggle('active', i === idx));
-    document.getElementById('tsc-buy-btn').classList.add('visible');
-    updateQtyUI();
-
-    // Highlight sections on map
-    highlightSections(selectedTier);
-
-    // Scroll listing to that level group
-    scrollToGroup(selectedTier.level);
-  }
-
-  function updateQtyUI() {
-    document.getElementById('tsc-qty-val').textContent = ticketQty;
-    document.getElementById('tsc-qty-minus').disabled = ticketQty <= 1;
-    document.getElementById('tsc-qty-plus').disabled = ticketQty >= 10;
-    if (selectedTier) {
-      const total = (selectedTier.price + SERVICE_FEE) * ticketQty;
-      document.getElementById('tsc-buy-label').textContent = `Buy ${ticketQty > 1 ? ticketQty + ' tickets' : 'ticket'} · ${fmt(total)}`;
-      document.getElementById('tsc-selection-info').textContent =
-        `${selectedTier.level} · ${fmt(selectedTier.price)}/seat`;
+  function renderSectionChips(tier) {
+    const row = document.getElementById('tsc-sec-row');
+    const chips = document.getElementById('tsc-sec-chips');
+    if (!row || !chips) return;
+    if (!tier || !Array.isArray(tier.sections) || !tier.sections.length) {
+      row.classList.remove('open');
+      chips.innerHTML = '';
+      return;
     }
-  }
-
-  function highlightSections(tier) {
-    const svg = document.getElementById('stadium-svg');
-    if (!svg) return;
-    // Dim all, highlight tier sections
-    svg.querySelectorAll('.map-sec rect:first-child').forEach(rect => {
-      const id = rect.closest('.map-sec').dataset.section;
-      const isMatch = tier.sections.includes(id) ||
-        (tier.levelKey === 'L1' && window._SDATA && window._SDATA[id]?.zone === 'L1') ||
-        (tier.levelKey === 'L2' && window._SDATA && window._SDATA[id]?.zone === 'L2') ||
-        (tier.levelKey === 'L3' && window._SDATA && window._SDATA[id]?.zone === 'L3') ||
-        (tier.levelKey === 'PL' && window._SDATA && ['platinum'].includes(window._SDATA[id]?.zone));
-      if (isMatch) {
-        rect.setAttribute('fill', '#5b8def');
-        rect.setAttribute('opacity', '1');
-      } else {
-        rect.setAttribute('opacity', '0.4');
-      }
+    row.classList.add('open');
+    const selectedSet = new Set(cart.map(i => i.section));
+    chips.innerHTML = tier.sections.map(sec => {
+      const active = selectedSet.has(sec) ? 'active' : '';
+      return `<button type="button" class="tsc-sec-chip ${active}" data-sec="${esc(sec)}">${esc(formatSectionName(sec).replace('Section ', ''))}</button>`;
+    }).join('');
+    chips.querySelectorAll('.tsc-sec-chip').forEach(btn => {
+      btn.addEventListener('click', () => addOrToggleSection(btn.dataset.sec, 'toggle'));
     });
-    // Animate with anime.js if available
-    if (window.anime) {
-      window.anime({
-        targets: svg.querySelectorAll('.map-sec rect:first-child'),
-        opacity: (el) => el.getAttribute('opacity') === '0.4' ? 0.4 : 1,
-        duration: 250,
-        easing: 'easeOutQuad',
-      });
+  }
+
+  function selectTier(idx, skipScroll) {
+    const tier = PRICE_TIERS[idx];
+    if (!tier || tier.enabled === false) return;
+    activeTierIdx = idx;
+    if (!cart.length && tier.sections.length) {
+      cart.push({ tierIndex: idx, section: tier.sections[0], level: tier.level, unitPrice: tier.price, qty: 1 });
     }
+    syncSelectionUI();
+    if (!skipScroll) scrollToGroup(tier.level);
   }
 
   function scrollToGroup(levelName) {
     const groups = document.querySelectorAll('.sp_gwrap .sp_cname');
     for (const el of groups) {
-      if (el.textContent.trim() === levelName) {
+      if (el.textContent.trim().toLowerCase() === String(levelName || '').toLowerCase()) {
         el.closest('.sp_gwrap').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        // Expand the group if collapsed
         const btn = el.closest('.sp_gwrap').querySelector('.sp_grp');
         if (btn && btn.getAttribute('aria-expanded') === 'false') btn.click();
         break;
@@ -283,31 +520,36 @@
 
   /* ── CHECKOUT MODAL ─────────────────────────────────────────────────────── */
   function openCheckoutModal() {
-    if (!selectedTier) return;
+    const { seats, total } = cartStats();
+    if (!seats || !cart.length) return;
     closeModal();
     currentModal = 'checkout';
 
     const overlay = createOverlay();
-    const total = (selectedTier.price + SERVICE_FEE) * ticketQty;
+    const summaryRows = cart.map(item =>
+      `<div class="tsc-summary-item"><span>${item.qty} × ${esc(formatSectionName(item.section))} (${esc(item.level)})</span><strong>${fmt(item.unitPrice * item.qty)}</strong></div>`
+    ).join('');
 
     overlay.innerHTML = `
 <div class="tsc-modal" role="dialog" aria-modal="true" aria-labelledby="tsc-checkout-title">
   <div class="tsc-modal-header">
     <h2 class="tsc-modal-title" id="tsc-checkout-title">Bayern Munich vs Ajax</h2>
-    <p class="tsc-modal-sub">Reserved seating · ${ticketQty} seat${ticketQty > 1 ? 's' : ''} · ${MATCH.date} · ${MATCH.time}</p>
+    <p class="tsc-modal-sub">${seats} seat${seats > 1 ? 's' : ''} · ${MATCH.date} · ${MATCH.time}</p>
     <button class="tsc-close" id="tsc-modal-close" aria-label="Close">×</button>
   </div>
   <div class="tsc-modal-body">
     <div id="tsc-form-error" class="tsc-error" role="alert"></div>
 
+    <div class="tsc-summary-list">${summaryRows}</div>
+
     <div class="tsc-row">
       <div class="tsc-field">
         <label for="tsc-fname">First name</label>
-        <input type="text" id="tsc-fname" autocomplete="given-name" placeholder="Janet" value="${lastCheckout ? lastCheckout.fname.replace(/"/g, '&quot;') : ''}" required>
+        <input type="text" id="tsc-fname" autocomplete="given-name" placeholder="Janet" value="${lastCheckout ? esc(lastCheckout.fname) : ''}" required>
       </div>
       <div class="tsc-field">
         <label for="tsc-lname">Last name</label>
-        <input type="text" id="tsc-lname" autocomplete="family-name" placeholder="Kitsao" value="${lastCheckout ? lastCheckout.lname.replace(/"/g, '&quot;') : ''}" required>
+        <input type="text" id="tsc-lname" autocomplete="family-name" placeholder="Kitsao" value="${lastCheckout ? esc(lastCheckout.lname) : ''}" required>
       </div>
     </div>
 
@@ -315,11 +557,8 @@
       <div class="tsc-field">
         <label>Phone that will pay</label>
         <div class="tsc-phone-wrap">
-          <span class="tsc-phone-code">
-            +254
-            <svg viewBox="0 0 24 24"><path d="M7 10l5 5 5-5H7z"/></svg>
-          </span>
-          <input class="tsc-phone-input" type="tel" id="tsc-phone" autocomplete="tel" placeholder="712 345 678" inputmode="numeric" maxlength="12" value="${lastCheckout ? lastCheckout.phone.replace(/"/g, '&quot;') : ''}">
+          <span class="tsc-phone-code">+254</span>
+          <input class="tsc-phone-input" type="tel" id="tsc-phone" autocomplete="tel" placeholder="712 345 678" inputmode="numeric" maxlength="12" value="${lastCheckout ? esc(lastCheckout.phone) : ''}">
         </div>
       </div>
     </div>
@@ -327,7 +566,7 @@
     <div class="tsc-row full">
       <div class="tsc-field">
         <label for="tsc-email">E-mail</label>
-        <input type="email" id="tsc-email" autocomplete="email" placeholder="janet@gmail.com" value="${lastCheckout ? lastCheckout.email.replace(/"/g, '&quot;') : ''}" required>
+        <input type="email" id="tsc-email" autocomplete="email" placeholder="janet@gmail.com" value="${lastCheckout ? esc(lastCheckout.email) : ''}" required>
       </div>
     </div>
 
@@ -362,21 +601,20 @@
     </div>
 
     <div class="tsc-total-row">
-      <span class="tsc-tl">Seats (${ticketQty} × ${selectedTier.level})</span>
+      <span class="tsc-tl">Total (${seats} seat${seats > 1 ? 's' : ''})</span>
       <span class="tsc-tv" id="tsc-total-display">${fmt(total)}</span>
     </div>
 
-    <button class="tsc-continue-btn" id="tsc-continue-btn" type="button">Continue</button>
+    <button class="tsc-continue-btn" id="tsc-continue-btn" type="button">Continue · ${fmt(total)}</button>
   </div>
 </div>`;
 
     document.body.appendChild(overlay);
     trapFocus(overlay);
 
-    // Payment method selection
     overlay.querySelectorAll('.tsc-pay-card').forEach(card => {
       card.addEventListener('click', () => {
-        if (card.dataset.method === 'card') return; // Not yet available
+        if (card.dataset.method === 'card') return;
         overlay.querySelectorAll('.tsc-pay-card').forEach(c => {
           c.classList.remove('selected');
           c.setAttribute('aria-checked', 'false');
@@ -390,14 +628,13 @@
     overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
     document.getElementById('tsc-continue-btn').addEventListener('click', onContinue);
 
-    // Focus first field
     setTimeout(() => document.getElementById('tsc-fname').focus(), 100);
   }
 
   function validateCheckout() {
     const fname = document.getElementById('tsc-fname').value.trim();
     const lname = document.getElementById('tsc-lname').value.trim();
-    const phone = document.getElementById('tsc-phone').value.replace(/\D/g,'');
+    const phone = document.getElementById('tsc-phone').value.replace(/\D/g, '');
     const email = document.getElementById('tsc-email').value.trim();
     const terms = document.getElementById('tsc-terms').checked;
 
@@ -428,18 +665,20 @@
     const lname = document.getElementById('tsc-lname').value.trim();
     const phone = document.getElementById('tsc-phone').value.trim();
     const email = document.getElementById('tsc-email').value.trim();
-    const total = (selectedTier.price + SERVICE_FEE) * ticketQty;
+    const { seats, total } = cartStats();
+    const items = cart.map(i => ({ tierIndex: i.tierIndex, section: i.section, qty: i.qty }));
 
     const payload = {
-      amount: selectedTier.price * ticketQty,
-      tierIndex: PRICE_TIERS.indexOf(selectedTier),
+      amount: total,
+      items,
+      tierIndex: items[0].tierIndex,
+      section: items[0].section,
+      level: cart[0].level,
+      qty: seats,
       phone,
       email,
       firstName: fname,
       lastName: lname,
-      section: selectedSection && selectedTier.sections.includes(selectedSection) ? selectedSection : selectedTier.sections[0],
-      level: selectedTier.level,
-      qty: ticketQty,
     };
     lastCheckout = { fname, lname, phone, email, payload };
 
@@ -456,10 +695,9 @@
       paymentTxId = data.txId;
       paymentRef = data.reference;
       openPendingModal({ fname, phone, total: data.totalAmount });
-
     } catch (e) {
       btn.disabled = false;
-      btn.textContent = 'Continue';
+      btn.textContent = `Continue · ${fmt(total)}`;
       errEl.textContent = e.message || 'Could not connect to payment service. Please try again.';
       errEl.style.display = 'block';
     }
@@ -471,9 +709,7 @@
     currentModal = 'pending';
     resendCountdown = 60;
 
-    // Mask phone: 07** ***070
     const masked = phone.replace(/(\d{2})(\d{2})\d{3}(\d{3})/, '$1** ***$3');
-
     const overlay = createOverlay();
     overlay.innerHTML = `
 <div class="tsc-modal" role="dialog" aria-modal="true" aria-label="Waiting for payment">
@@ -489,7 +725,7 @@
       </svg>
     </div>
     <div class="tsc-pending-title">Check your phone</div>
-    <div class="tsc-pending-sub" id="tsc-pending-sub">We sent an M-Pesa prompt to ${masked}</div>
+    <div class="tsc-pending-sub" id="tsc-pending-sub">We sent an M-Pesa prompt to ${esc(masked)}</div>
 
     <div class="tsc-to-pay">
       <span class="k">To pay</span>
@@ -519,17 +755,15 @@
     document.body.appendChild(overlay);
     document.getElementById('tsc-modal-close').addEventListener('click', () => { stopPolling(); closeModal(); });
 
-    // Animate progress bar
     setTimeout(() => {
       const bar = document.getElementById('tsc-prog-bar');
       if (bar) bar.style.width = '100%';
     }, 100);
 
-    // Countdown
     countdownInterval = setInterval(() => {
       resendCountdown--;
       const el = document.getElementById('tsc-countdown');
-      if (el) el.textContent = `0:${String(resendCountdown).padStart(2,'0')}`;
+      if (el) el.textContent = `0:${String(resendCountdown).padStart(2, '0')}`;
       if (resendCountdown <= 0) {
         clearInterval(countdownInterval);
         const btn = document.getElementById('tsc-resend-btn');
@@ -540,7 +774,6 @@
       }
     }, 1000);
 
-    // Resend prompt
     const resendBtn = document.getElementById('tsc-resend-btn');
     resendBtn.addEventListener('click', async () => {
       if (!lastCheckout || resendBtn.disabled) return;
@@ -559,11 +792,10 @@
         openPendingModal({ fname: lastCheckout.fname, phone: lastCheckout.phone, total: data.totalAmount || total });
       } catch (e) {
         resendBtn.disabled = false;
-        resendBtn.innerHTML = `${e.message || 'Send failed'} · <strong>Try again</strong>`;
+        resendBtn.innerHTML = `${esc(e.message || 'Send failed')} · <strong>Try again</strong>`;
       }
     });
 
-    // Poll
     startPolling(total);
   }
 
@@ -581,7 +813,7 @@
           stopPolling();
           openFailedModal(data.reason || 'The M-Pesa prompt was cancelled or timed out.');
         }
-      } catch { /* network error, keep polling */ }
+      } catch { /* keep polling */ }
     }, 3000);
   }
 
@@ -595,7 +827,7 @@
   <div class="tsc-modal-body" style="padding-top:28px;text-align:center">
     <div style="width:56px;height:56px;border-radius:50%;background:#FCEDEB;margin:0 auto 12px;display:flex;align-items:center;justify-content:center;color:#A3190F;font-size:26px;font-weight:800">!</div>
     <div class="tsc-success-title">Payment not completed</div>
-    <p class="tsc-success-sub" style="margin-bottom:20px">${String(reason).replace(/[<>&"]/g, c => ({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;'}[c]))}</p>
+    <p class="tsc-success-sub" style="margin-bottom:20px">${esc(reason)}</p>
     <button class="tsc-continue-btn" id="tsc-retry-btn" type="button">Try again</button>
   </div>
 </div>`;
@@ -634,7 +866,7 @@
       <span class="v">${fmt(total)}</span>
     </div>
 
-    <a href="${WORKER_URL}/api/ticket?ref=${reference}" target="_blank" class="tsc-dl-btn">
+    <a href="${WORKER_URL}/api/ticket?ref=${encodeURIComponent(reference)}" target="_blank" class="tsc-dl-btn">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M12 3v13M5 14l7 7 7-7"/><line x1="3" y1="21" x2="21" y2="21"/></svg>
       Download tickets
     </a>
@@ -654,7 +886,7 @@
     return div;
   }
 
-  function closeModal(animate = true) {
+  function closeModal() {
     stopPolling();
     const overlay = document.getElementById('tsc-overlay');
     if (overlay) overlay.remove();
@@ -670,40 +902,19 @@
       if (e.shiftKey) { if (document.activeElement === first) { e.preventDefault(); last.focus(); } }
       else { if (document.activeElement === last) { e.preventDefault(); first.focus(); } }
     });
-    document.addEventListener('keydown', function esc(e) {
-      if (e.key === 'Escape') { closeModal(); document.removeEventListener('keydown', esc); }
+    document.addEventListener('keydown', function escKey(e) {
+      if (e.key === 'Escape') { closeModal(); document.removeEventListener('keydown', escKey); }
     });
   }
 
-  /* ── UPDATE SECTION LISTING BADGES ─────────────────────────────────────── */
+  /* ── UPDATE SECTION LISTING BADGES & GROUP HEADERS ──────────────────────── */
   function updateSectionBadges() {
-    const SECTION_PRICES = {
-      // Level 1
-      '101':15000,'102':15000,'103':15000,'104':15000,'105':15000,'106':15000,
-      '107':15000,'108':15000,'109':15000,'110':15000,'111':15000,'112':15000,
-      '113':15000,'114':15000,'115':15000,'116':15000,'117':15000,'118':15000,
-      '119':15000,'120':15000,'121':15000,'122':15000,'123':15000,'124':15000,
-      '125':15000,'126':15000,'127':15000,'128':15000,
-      // Level 2
-      '201':10000,'202':10000,'203':10000,'204':10000,'205':10000,'206':10000,
-      '207':10000,'208':10000,'209':10000,'210':10000,'211':10000,'212':10000,
-      '213':10000,'214':10000,'215':10000,'216':10000,'217':10000,'218':10000,
-      '219':10000,'220':10000,
-      // Level 3 — various
-      '401':2500,'402':2500,'403':0,'404':2500,'405':5000,'406':5000,
-      '407':3500,'408':3500,'409':3500,'410':3500,'411':3500,'412':0,
-      '413':3500,'414':0,'415':0,'416':5000,'417':5000,'418':5000,
-      '419':5000,'420':5000,'421':5000,'422':2500,'423':2500,'424':2500,
-      '425':2500,'426':2500,'427':3500,'428':3500,'429':3500,'430':3500,
-      '431':0,'432':8000,'433':0,'434':8000,'435':8000,
-      // Gold
-      'GoldF01':15000,'GoldF02':15000,'GoldF03':15000,'GoldF04':15000,'GoldF05':15000,
-      // Platinum
-      'Platinum':20000,'Platinum2':20000,'Platinum1':0,
-    };
-    PRICE_TIERS.forEach((t) => {
-      (t.sections || []).forEach((id) => { SECTION_PRICES[id] = t.price; });
+    const SECTION_TIERS = {};
+    PRICE_TIERS.forEach((t, idx) => {
+      (t.sections || []).forEach(id => { SECTION_TIERS[id] = { tier: t, idx }; });
     });
+
+    const SOLD_OUT = new Set(['105', '110', '111', '119', '125', '128', '403', '412', '413', '414', '415', '431', '433', 'Platinum1']);
 
     document.querySelectorAll('.sp_card').forEach(card => {
       const nm = card.querySelector('.sp_cname');
@@ -712,82 +923,94 @@
       if (!badge) return;
 
       const txt = nm.textContent.trim();
-      // Extract section id from text
       let sectionId = null;
-      if (txt.startsWith('Section ')) sectionId = txt.replace('Section ','');
-      else if (txt.startsWith('Gold ')) sectionId = 'GoldF' + txt.replace('Gold F','').replace('Gold F0','F0').replace('Gold ','');
-      else if (txt.startsWith('Platinum')) sectionId = txt.replace(' ','');
-      else if (txt.includes('Accessible')) { badge.textContent = 'KSh 15,000'; badge.style.background = '#E8F3EC'; badge.style.color = '#0A7A3D'; return; }
-      else if (txt.startsWith('Skybox')) { badge.textContent = 'By enquiry'; return; }
-
-      // Map Gold label
-      if (txt.match(/Gold F0?(\d)/)) {
-        const num = txt.match(/F0?(\d)/)[1];
-        sectionId = 'GoldF0' + num;
+      if (txt.startsWith('Section ')) sectionId = txt.replace('Section ', '');
+      else if (txt.match(/^Skybox\s+(\d+)/i)) sectionId = txt.match(/^Skybox\s+(\d+)/i)[1];
+      else if (txt.match(/Gold\s*F0?(\d)/i)) sectionId = 'GoldF0' + txt.match(/F0?(\d)/i)[1];
+      else if (txt.startsWith('Platinum')) sectionId = txt.replace(' ', '');
+      else if (txt.includes('Accessible')) {
+        const m = txt.match(/^(\d{3})/);
+        if (m) sectionId = m[1];
       }
 
-      const price = sectionId ? SECTION_PRICES[sectionId] : null;
-      if (price && price > 0) {
-        badge.textContent = `KSh ${price.toLocaleString()}`;
-        badge.style.cssText = 'display:inline-block;font-size:11px;font-weight:700;padding:3px 9px;border-radius:2px;background:#E8F3EC;color:#0A7A3D;cursor:pointer';
-        // Click badge → select that tier and open checkout
-        badge.addEventListener('click', e => {
-          e.stopPropagation();
-          let tier = PRICE_TIERS.findIndex(t => Array.isArray(t.sections) && t.sections.includes(sectionId));
-          if (tier < 0) tier = PRICE_TIERS.findIndex(t => t.price === price);
-          if (tier >= 0) {
-            selectTier(tier, sectionId);
-            openCheckoutModal();
-          }
-        });
-      } else if (price === 0) {
+      if (sectionId) card.dataset.section = sectionId;
+
+      if (SOLD_OUT.has(sectionId) || card.classList.contains('dis')) {
         badge.textContent = 'Sold out';
         badge.style.cssText = 'display:inline-block;font-size:10px;font-weight:700;padding:3px 9px;border-radius:2px;background:var(--sp-soldout,#374151);color:#fff';
+        return;
       }
 
-      // Add data attributes to card for JS targeting
-      if (sectionId) card.dataset.section = sectionId;
-      if (price > 0) card.dataset.price = price;
+      const match = sectionId ? SECTION_TIERS[sectionId] : null;
+      if (match && match.tier.enabled !== false) {
+        const price = match.tier.price;
+        card.dataset.price = price;
+        badge.textContent = fmt(price);
+        badge.style.cssText = 'display:inline-block;font-size:11px;font-weight:700;padding:3px 9px;border-radius:2px;background:#E8F3EC;color:#0A7A3D;cursor:pointer';
+        badge.onclick = (e) => {
+          e.stopPropagation();
+          addOrToggleSection(sectionId, 'inc');
+          openCheckoutModal();
+        };
+      } else {
+        badge.textContent = 'Off sale';
+        badge.style.cssText = 'display:inline-block;font-size:10px;font-weight:700;padding:3px 9px;border-radius:2px;background:var(--sp-soon,#cbd0d8);color:var(--sp-soon-label,#4b5563)';
+        const openBtn = card.querySelector('.sp_open');
+        if (openBtn) openBtn.disabled = true;
+      }
+    });
+
+    document.querySelectorAll('.sp_gwrap').forEach(g => {
+      const nameEl = g.querySelector('.sp_grp .sp_cname');
+      const tierEl = g.querySelector('.sp_grp .sp_ctier');
+      if (!nameEl || !tierEl) return;
+      const gName = nameEl.textContent.trim();
+      const lookup = gName === 'Accessible' ? 'Level 1' : gName;
+      const matching = PRICE_TIERS.filter(t => t.enabled !== false && t.level.toLowerCase() === lookup.toLowerCase());
+      if (matching.length) {
+        const minP = Math.min(...matching.map(t => t.price));
+        const maxP = Math.max(...matching.map(t => t.price));
+        const range = minP === maxP ? fmt(minP) : `${fmt(minP)} – ${fmt(maxP)}`;
+        tierEl.textContent = tierEl.textContent.replace('Not yet on sale', range);
+      } else {
+        tierEl.textContent = tierEl.textContent.replace('Not yet on sale', 'Off sale');
+      }
     });
   }
 
-  /* ── EXPOSE SECTION DATA TO CHECKOUT FOR MAP HIGHLIGHTING ──────────────── */
-  function exposeMapData() {
-    // Try to read SDATA from stadium-map.js scope (it's in a closure, so we re-define a minimal version)
-    if (!window._SDATA) {
-      window._SDATA = {};
-      const L1 = ['101','102','103','104','105','106','107','108','109','110','111','112','113','114','115','116','117','118','119','120','121','122','123','124','125','126','127','128'];
-      const L2 = ['201','202','203','204','205','206','207','208','209','210','211','212','213','214','215','216','217','218','219','220','301','302','303','304','305','306','307','308','309','310','311','312','313','314','315','316','317','318','319','320','321','322','323','324','325'];
-      const L3 = ['401','402','403','404','405','406','407','408','409','410','411','412','413','414','415','416','417','418','419','420','421','422','423','424','425','426','427','428','429','430','431','432','433','434','435'];
-      L1.forEach(id => { window._SDATA[id] = { zone: 'L1' }; });
-      L2.forEach(id => { window._SDATA[id] = { zone: 'L2' }; });
-      L3.forEach(id => { window._SDATA[id] = { zone: 'L3' }; });
-      ['Platinum','Platinum1','Platinum2'].forEach(id => { window._SDATA[id] = { zone: 'platinum' }; });
-      ['GoldF01','GoldF02','GoldF03','GoldF04','GoldF05'].forEach(id => { window._SDATA[id] = { zone: 'gold' }; });
-    }
+  /* ── SYNC MAP / LIST SECTION CLICKS WITH MULTI-SEAT CART ────────────────── */
+  function wireSectionSelection() {
+    window.addEventListener('tsc:section-select', e => {
+      const id = e.detail && e.detail.id;
+      if (!id) return;
+      addOrToggleSection(id, 'toggle');
+    });
   }
 
   /* ── BOOT ───────────────────────────────────────────────────────────────── */
   async function init() {
     injectStyles();
-    exposeMapData();
+    wireHeaderControls();
+    wireSectionSelection();
     await loadPrices();
 
-    // Wait for map to be rendered
     const ready = () => {
       buildPriceTierUI();
       updateSectionBadges();
+      const firstIdx = PRICE_TIERS.findIndex(t => t.enabled !== false);
+      if (firstIdx >= 0 && activeTierIdx < 0) {
+        selectTier(firstIdx, true);
+      }
     };
 
     if (document.getElementById('stadium-svg')) {
       ready();
     } else {
       const obs = new MutationObserver(() => {
-        if (document.getElementById('stadium-svg')) { obs.disconnect(); setTimeout(ready, 200); }
+        if (document.getElementById('stadium-svg')) { obs.disconnect(); setTimeout(ready, 120); }
       });
       obs.observe(document.body, { childList: true, subtree: true });
-      // Fallback
-      setTimeout(ready, 2000);
+      setTimeout(ready, 1800);
     }
   }
 

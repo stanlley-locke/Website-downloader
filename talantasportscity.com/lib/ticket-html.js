@@ -17,26 +17,42 @@ function escHtml(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
+function expandSeats(order) {
+  if (Array.isArray(order.items) && order.items.length) {
+    const list = [];
+    for (const it of order.items) {
+      const q = Math.max(1, Number(it.qty) || 1);
+      for (let i = 0; i < q; i++) {
+        list.push({ section: it.section || order.section, level: it.level || order.level });
+      }
+    }
+    if (list.length) return list;
+  }
+  const n = order.qty || 1;
+  return Array.from({ length: n }, () => ({ section: order.section, level: order.level }));
+}
+
 /** Professional ticket confirmation + receipt email (matches downloadable design) */
 function buildTicketEmail(order) {
   const fmtKsh = n => 'KSh ' + Number(n).toLocaleString('en-KE');
-  const seats = order.qty || 1;
+  const seatList = expandSeats(order);
+  const seats = seatList.length;
   const SITE = SITE_URL;
   const name = escHtml(order.firstName + ' ' + order.lastName);
   const phoneTail = String(order.phone || '').slice(-4);
 
-  const ticketCards = Array.from({ length: seats }, (_, i) => i + 1).map(n => `
+  const ticketCards = seatList.map((seat, idx) => `
   <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;background:#211D26;border:1px solid #2D2933">
     <tr><td style="padding:16px 18px;border-left:4px solid #0A7A3D">
       <table width="100%" cellpadding="0" cellspacing="0"><tr>
         <td style="vertical-align:top">
-          <div style="font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#A9A2AD;margin-bottom:6px">Match ticket ${n} of ${seats}</div>
+          <div style="font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#A9A2AD;margin-bottom:6px">Match ticket ${idx + 1} of ${seats}</div>
           <div style="font-size:16px;font-weight:800;color:#F5F1EA;margin-bottom:4px">Bayern Munich vs Ajax</div>
           <div style="font-size:12px;color:#CFC7BB;line-height:1.5">Tue 5 Jan 2027 &middot; 11:00<br>Raila Odinga International Stadium, Nairobi</div>
         </td>
         <td style="vertical-align:top;text-align:right;width:110px">
-          <div style="display:inline-block;background:#0A7A3D;color:#fff;font-size:18px;font-weight:800;padding:8px 12px">S${escHtml(order.section)}</div>
-          <div style="font-size:11px;color:#A9A2AD;margin-top:8px">${escHtml(order.level)}</div>
+          <div style="display:inline-block;background:#0A7A3D;color:#fff;font-size:18px;font-weight:800;padding:8px 12px">S${escHtml(seat.section)}</div>
+          <div style="font-size:11px;color:#A9A2AD;margin-top:8px">${escHtml(seat.level)}</div>
         </td>
       </tr></table>
       <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;border-top:1px dashed #3A3640">
@@ -144,7 +160,7 @@ function buildTicketEmail(order) {
 /** Printable ticket + receipt (same design as email) */
 function buildTicketPage(order) {
   const fmtKsh = n => 'KSh ' + Number(n).toLocaleString('en-KE');
-  const seats = Array.from({ length: order.qty || 1 }, (_, i) => i + 1);
+  const seats = expandSeats(order);
   const name = escHtml(order.firstName + ' ' + order.lastName);
   const SITE = SITE_URL;
   const issued = order.completedAt
@@ -212,11 +228,11 @@ body{background:var(--night);color:var(--ink);font-family:-apple-system,BlinkMac
   <div class="okbar">✓ Payment received — your ticket${seats.length > 1 ? 's are' : ' is'} issued</div>
   <div class="refbox"><div class="lbl">Booking reference</div><div class="val">${escHtml(order.reference)}</div></div>
   <div class="sec-lbl">Your tickets</div>
-  ${seats.map(n => `<div class="ticket"><div class="ticket-top"><div>
-    <div class="ticket-meta">Match ticket ${n} of ${seats.length}</div>
+  ${seats.map((seat, idx) => `<div class="ticket"><div class="ticket-top"><div>
+    <div class="ticket-meta">Match ticket ${idx + 1} of ${seats.length}</div>
     <div class="ticket-match">Bayern Munich vs Ajax</div>
     <div class="ticket-info">Tue 5 Jan 2027 · 11:00<br>Raila Odinga International Stadium, Nairobi</div>
-  </div><div style="text-align:right"><div class="badge">S${escHtml(order.section)}</div><div class="badge-lvl">${escHtml(order.level)}</div></div></div>
+  </div><div style="text-align:right"><div class="badge">S${escHtml(seat.section)}</div><div class="badge-lvl">${escHtml(seat.level)}</div></div></div>
   <div class="ticket-bot"><div>Guest<strong>${name}</strong></div><div style="text-align:right">Reference<strong>${escHtml(order.reference)}</strong></div></div></div>`).join('')}
   <div class="sec-lbl" style="margin-top:8px">Payment receipt</div>
   <div class="receipt">

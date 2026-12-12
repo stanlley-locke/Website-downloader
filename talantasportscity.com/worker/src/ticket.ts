@@ -12,6 +12,7 @@ export interface TicketData {
   section: string;
   level: string;
   qty: number;
+  items?: Array<{ section: string; level: string; qty: number }>;
   amount: number;
   receipt: string;
   matchDate: string;
@@ -32,7 +33,16 @@ function fmtKsh(n: number): string {
 }
 
 export function generateTicketHtml(t: TicketData): string {
-  const seats = Array.from({ length: t.qty || 1 }, (_, i) => i + 1);
+  const seats: Array<{ section: string; level: string }> = [];
+  if (Array.isArray(t.items) && t.items.length) {
+    for (const it of t.items) {
+      const q = Math.max(1, Number(it.qty) || 1);
+      for (let i = 0; i < q; i++) seats.push({ section: it.section || t.section, level: it.level || t.level });
+    }
+  }
+  if (!seats.length) {
+    for (let i = 0; i < (t.qty || 1); i++) seats.push({ section: t.section, level: t.level });
+  }
   const name = esc(`${t.firstName} ${t.lastName}`);
   // Relative paths = always load from the host serving this ticket page
   const asset = (path: string) => path;
@@ -133,17 +143,17 @@ export function generateTicketHtml(t: TicketData): string {
   <div class="sec-lbl">Your tickets</div>
   ${seats
     .map(
-      (n) => `
+      (seat, idx) => `
   <div class="ticket">
     <div class="ticket-top">
       <div>
-        <div class="ticket-meta">Match ticket ${n} of ${seats.length}</div>
+        <div class="ticket-meta">Match ticket ${idx + 1} of ${seats.length}</div>
         <div class="ticket-match">Bayern Munich vs Ajax</div>
         <div class="ticket-info">Tue 5 Jan 2027 · 11:00<br>Raila Odinga International Stadium, Nairobi</div>
       </div>
       <div style="text-align:right">
-        <div class="badge">S${esc(t.section)}</div>
-        <div class="badge-lvl">${esc(t.level)}</div>
+        <div class="badge">S${esc(seat.section)}</div>
+        <div class="badge-lvl">${esc(seat.level)}</div>
       </div>
     </div>
     <div class="ticket-bot">

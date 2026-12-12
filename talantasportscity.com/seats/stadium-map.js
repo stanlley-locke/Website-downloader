@@ -1,312 +1,344 @@
 /**
- * stadium-map.js — Interactive SVG stadium map (squircle/rounded-rectangle shape)
- * Matches the reference image layout: rounded-rectangle bowl with 3 rings.
- * ViewBox: 1500 × 850  (matches reference image aspect ratio)
+ * stadium-map.js — Interactive rounded-rectangle SVG stadium map
+ * Neutral grey (light theme) / dark charcoal (dark theme), smooth rounded corners.
  */
 (function () {
   'use strict';
 
-  /* ── COLORS ───────────────────────────────────────────────────────────────── */
-  const C = {
-    bg:        '#eef1f6',
-    mapbg:     '#e8ecf2',
-    pitch:     '#5fa86d',
-    pitchAlt:  '#56a066',
+  /* ── THEME PALETTES ──────────────────────────────────────────────────────── */
+  const LIGHT = {
+    bg: '#eef1f6',
+    ring3: '#e1e5ed',
+    ring2: '#e7ebf2',
+    ring1: '#edf0f6',
+    ringIn: '#d8dde7',
+    pitch: '#72ba80',
+    pitchAlt: '#66ae74',
     pitchLine: '#ffffff',
-    soon:      '#c8ced8',
-    soonHov:   '#b4bbc6',
-    soldout:   '#3d4857',
-    selected:  '#BB0000',
-    L1:        '#5b8def',
-    L2:        '#3f9e6f',
-    L3:        '#c39433',
-    gold:      '#c8961a',
-    platinum:  '#8b44a8',
-    reserved:  '#5a6472',
-    dimmed:    '#dde2ea',
+    available: '#c9cfd8',
+    availHov: '#b3bcc9',
+    soldout: '#4b5563',
+    reserved: '#3d4552',
+    selected: '#BB0000',
+    stroke: '#ffffff',
+    ringStroke: 'rgba(255,255,255,0.75)',
+    label: '#252b34',
+    labelSold: '#e5e7eb',
+    labelSel: '#ffffff',
+    compass: '#374151',
+    hatch: 'rgba(255,255,255,0.28)',
   };
+
+  const DARK = {
+    bg: '#0A090C',
+    ring3: '#141318',
+    ring2: '#111015',
+    ring1: '#16151B',
+    ringIn: '#1A1820',
+    pitch: '#1F4A2C',
+    pitchAlt: '#193E24',
+    pitchLine: 'rgba(255,255,255,0.88)',
+    available: '#242830',
+    availHov: '#363C48',
+    soldout: '#5B6472',
+    reserved: '#3E4552',
+    selected: '#BB0000',
+    stroke: '#0E0C10',
+    ringStroke: 'rgba(255,255,255,0.08)',
+    label: '#C4CAD3',
+    labelSold: '#F3F4F6',
+    labelSel: '#FFFFFF',
+    compass: '#A9A2AD',
+    hatch: 'rgba(255,255,255,0.22)',
+  };
+
+  function isDark() {
+    const attr = document.documentElement.getAttribute('data-theme');
+    if (attr === 'dark') return true;
+    if (attr === 'light') return false;
+    return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  }
+  function pal() { return isDark() ? DARK : LIGHT; }
 
   /* ── SECTION DATA ─────────────────────────────────────────────────────────── */
   const SDATA = {};
   function def(id, zone, status) { SDATA[id] = { id, zone, status }; }
 
-  // Level 1
+  // Level 1 (101–128)
   ['101','102','103','104','106','107','108','109',
    '112','113','114','115','116','117','118',
-   '120','121','122','123','124','126','127'].forEach(id => def(id,'L1','available'));
-  ['105','110','111','119','125','128'].forEach(id => def(id,'L1','soldout'));
+   '120','121','122','123','124','126','127'].forEach(id => def(id, 'L1', 'available'));
+  ['105','110','111','119','125','128'].forEach(id => def(id, 'L1', 'soldout'));
 
-  // Level 2 South (200s)
-  for (let i=201;i<=220;i++) def(String(i),'L2','available');
+  // Level 2 (201–220)
+  for (let i = 201; i <= 220; i++) def(String(i), 'L2', 'available');
 
-  // Level 2 North (300s) — right side + top
-  for (let i=301;i<=325;i++) def(String(i),'L2','available');
-  ['348','349','350'].forEach(id => def(id,'L2','available'));
+  // Skyboxes (301–350)
+  for (let i = 301; i <= 350; i++) def(String(i), 'skybox', 'available');
 
-  // Level 3
-  ['401','402','404','405','406','407','408','409','410',
+  // Level 3 (401–435)
+  ['401','402','404','405','406','407','408','409','410','411',
    '416','417','418','419','420','421','422','423','424','425','426',
-   '427','428','429','430','432','434','435'].forEach(id => def(id,'L3','available'));
-  ['403','412','413','414','415','431','433'].forEach(id => def(id,'L3','soldout'));
-
-  // Level 3 extended (326-347) — outer South side
-  for (let i=326;i<=347;i++) def(String(i),'L3','available');
+   '427','428','429','430','432','434','435'].forEach(id => def(id, 'L3', 'available'));
+  ['403','412','413','414','415','431','433'].forEach(id => def(id, 'L3', 'soldout'));
 
   // Gold
-  ['GoldF01','GoldF02','GoldF03','GoldF04','GoldF05'].forEach(id => def(id,'gold','available'));
+  ['GoldF01','GoldF02','GoldF03','GoldF04','GoldF05'].forEach(id => def(id, 'gold', 'available'));
 
   // Platinum
-  def('Platinum','platinum','available');
-  def('Platinum2','platinum','available');
-  def('Platinum1','platinum','soldout');
+  def('Platinum', 'platinum', 'available');
+  def('Platinum2', 'platinum', 'available');
+  def('Platinum1', 'platinum', 'soldout');
 
   // Reserved / Media
-  def('Reserved','reserved','taken');
-  def('Media','reserved','taken');
+  def('Reserved', 'reserved', 'taken');
+  def('Media', 'reserved', 'taken');
 
-  /* ── SVG GEOMETRY ─────────────────────────────────────────────────────────── */
+  /* ── SVG GEOMETRY (ROUNDED STADIUM BOWL) ─────────────────────────────────── */
   const NS = 'http://www.w3.org/2000/svg';
   function el(tag, attrs, parent) {
     const e = document.createElementNS(NS, tag);
-    if (attrs) Object.entries(attrs).forEach(([k,v]) => e.setAttribute(k,v));
+    if (attrs) Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v));
     if (parent) parent.appendChild(e);
     return e;
   }
 
-  // ViewBox dimensions — reference image is 1509×835, we use a 1700×840 canvas
-  // The stadium is asymmetric: South (left) side is wider than North (right)
-  // We use a wider viewBox to accommodate the extra left column without clipping
-  const VW = 1700, VH = 840;
+  const VW = 1500, VH = 920;
 
-  // Stadium rings defined as [left, top, right, bottom, corner-radius]
-  // Shifted right by 100px to leave room for the extra South column on the left
-  const PITCH  = [602, 272, 1098, 568, 20];
-  const RING1  = [490, 183, 1210, 657, 46];
-  const RING1I = [546, 228, 1154, 612, 34];
-  const RING2  = [418, 115, 1282, 725, 60];
-  const RING3  = [336,  48, 1364, 792, 76];
-  // Extra section band on South (left) side only: 326-347
-  // This sits between L2 and L3 on the left side
-  // Will be computed after ring destructuring below
+  // Concentric rounded rects: [left, top, right, bottom, cornerRadius]
+  const PITCH  = [466, 304, 1034, 616, 14];
+  const RING1I = [420, 260, 1080, 660, 44];
+  const RING1  = [346, 194, 1154, 726, 88];
+  const RING2I = [338, 186, 1162, 734, 94];
+  const RING2  = [274, 128, 1226, 792, 132];
+  const RINGSBI= [266, 120, 1234, 800, 138];
+  const RINGSB = [234,  92, 1266, 828, 158];
+  const RING3I = [226,  84, 1274, 836, 164];
+  const RING3  = [126,  28, 1374, 892, 224];
 
-  function rrectPath([l,t,r,b,cr]) {
-    const rx = Math.min(cr, (r-l)/2), ry = Math.min(cr, (b-t)/2);
-    return `M${l+rx},${t} H${r-rx} A${rx},${ry} 0 0 1 ${r},${t+ry} V${b-ry} A${rx},${ry} 0 0 1 ${r-rx},${b} H${l+rx} A${rx},${ry} 0 0 1 ${l},${b-ry} V${t+ry} A${rx},${ry} 0 0 1 ${l+rx},${t} Z`;
+  function rrectPath([l, t, r, b, cr]) {
+    const rx = Math.min(cr, (r - l) / 2), ry = Math.min(cr, (b - t) / 2);
+    return `M${l + rx},${t} H${r - rx} A${rx},${ry} 0 0 1 ${r},${t + ry} V${b - ry} A${rx},${ry} 0 0 1 ${r - rx},${b} H${l + rx} A${rx},${ry} 0 0 1 ${l},${b - ry} V${t + ry} A${rx},${ry} 0 0 1 ${l + rx},${t} Z`;
   }
 
-  /* ── TILE GENERATION ──────────────────────────────────────────────────────── */
-  // Build rectangular section tiles along the straight sides of each ring
-  function tilesH(ids, x0, x1, y, h) {
-    // Horizontal row of tiles
-    const n = ids.length, w = (x1-x0)/n;
-    return ids.map((id,i) => ({ id, x:x0+i*w, y, w, h }));
+  /**
+   * Parameterize a rounded rectangle clockwise with p in [0, 8):
+   * [0,1] top straight, [1,2] TR corner, [2,3] right straight, [3,4] BR corner,
+   * [4,5] bottom straight, [5,6] BL corner, [6,7] left straight, [7,8] TL corner.
+   */
+  function rrPoint([l, t, r, b, cr], pRaw) {
+    const p = ((pRaw % 8) + 8) % 8;
+    const seg = Math.floor(p);
+    const f = p - seg;
+    const rx = Math.min(cr, (r - l) / 2);
+    const ry = Math.min(cr, (b - t) / 2);
+    const sw = Math.max(0, (r - l) - 2 * rx);
+    const sh = Math.max(0, (b - t) - 2 * ry);
+    let ang;
+    switch (seg) {
+      case 0: return [l + rx + f * sw, t];
+      case 1: ang = -Math.PI / 2 + f * (Math.PI / 2); return [r - rx + rx * Math.cos(ang), t + ry + ry * Math.sin(ang)];
+      case 2: return [r, t + ry + f * sh];
+      case 3: ang = f * (Math.PI / 2); return [r - rx + rx * Math.cos(ang), b - ry + ry * Math.sin(ang)];
+      case 4: return [r - rx - f * sw, b];
+      case 5: ang = Math.PI / 2 + f * (Math.PI / 2); return [l + rx + rx * Math.cos(ang), b - ry + ry * Math.sin(ang)];
+      case 6: return [l, b - ry - f * sh];
+      default: ang = Math.PI + f * (Math.PI / 2); return [l + rx + rx * Math.cos(ang), t + ry + ry * Math.sin(ang)];
+    }
   }
-  function tilesV(ids, x, w, y0, y1) {
-    // Vertical column of tiles
-    const n = ids.length, h = (y1-y0)/n;
-    return ids.map((id,i) => ({ id, x, y:y0+i*h, w, h }));
+
+  function sampleArc(rect, p0, p1) {
+    const pts = [rrPoint(rect, p0)];
+    const steps = Math.max(2, Math.ceil((p1 - p0) * 14));
+    for (let i = 1; i < steps; i++) {
+      pts.push(rrPoint(rect, p0 + ((p1 - p0) * i) / steps));
+    }
+    pts.push(rrPoint(rect, p1));
+    return pts;
   }
 
-  // Ring dimensions
-  const [lp,tp,rp,bp]     = PITCH;
-  const [l1,t1,r1,b1]     = RING1;    // L1 outer edge
-  const [l1i,t1i,r1i,b1i] = RING1I;   // L1 inner edge (closest to pitch)
-  const [l2,t2,r2,b2]     = RING2;
-  const [l3,t3,r3,b3]     = RING3;
+  function ringSlice(id, innerRect, outerRect, p0, p1) {
+    const gap = 0.012;
+    const a = p0 + gap, b = p1 - gap;
+    const outPts = sampleArc(outerRect, a, b);
+    const inPts = sampleArc(innerRect, a, b).reverse();
+    const all = [...outPts, ...inPts];
+    const d = all.map((pt, i) => `${i === 0 ? 'M' : 'L'}${pt[0].toFixed(1)},${pt[1].toFixed(1)}`).join(' ') + ' Z';
+    const mid = (a + b) / 2;
+    const po = rrPoint(outerRect, mid);
+    const pi = rrPoint(innerRect, mid);
+    const thickness = Math.hypot(po[0] - pi[0], po[1] - pi[1]);
+    const pA = rrPoint(innerRect, a), pB = rrPoint(innerRect, b);
+    const span = Math.hypot(pB[0] - pA[0], pB[1] - pA[1]);
+    return { id, d, cx: (po[0] + pi[0]) / 2, cy: (po[1] + pi[1]) / 2, minDim: Math.min(thickness, span) };
+  }
 
-  const TH1  = l1i - l1;    // L1 ring thickness  = 446 - 390 = 56
-  const TH2  = l1  - l2;    // L2 ring thickness  = 390 - 318 = 72
-  const TH3  = l2  - l3;    // L3 ring thickness  = 318 - 236 = 82
+  function makeBand(ids, innerRect, outerRect, p0, p1, weights) {
+    const totalW = weights ? weights.reduce((s, w) => s + w, 0) : ids.length;
+    let cur = p0;
+    return ids.map((id, i) => {
+      const w = weights ? weights[i] : 1;
+      const next = cur + ((p1 - p0) * w) / totalW;
+      const tile = ringSlice(id, innerRect, outerRect, cur, next);
+      cur = next;
+      return tile;
+    });
+  }
 
-  // Extra band on South (left) side: 326-347 sections
-  const EXTRA_LEFT_W = 82;
-  const EXTRA_LEFT_X = l3 - EXTRA_LEFT_W; // = 236 - 82 = 154
-
-  // Corner gaps (blank space at the rounded corners, so tiles don't overlap the curves)
-  const G1 = 48, G2 = 66, G3 = 84;
-
-  /* ── LEVEL 1 ──────────────────────────────────────────────────────────────── */
-  // Tiles go from l1 (outer edge) inward by TH1.
-  // Top (West):  125 126 127 | 101 102 103 104 | 128  — 8 sections
-  const L1_TOP = tilesH(
-    ['125','126','127','101','102','103','104','128'],
-    l1+G1, r1-G1, t1, TH1
-  );
-  // Right (North): 105 106 107 108 109
-  const L1_RIGHT = tilesV(
-    ['105','106','107','108','109'],
-    r1-TH1, TH1, t1+G1, b1-G1
-  );
-  // Bottom (East): 119 118 117 116 115 114 113 112 111 110
-  const L1_BOT = tilesH(
-    ['119','118','117','116','115','114','113','112','111','110'],
-    l1+G1, r1-G1, b1-TH1, TH1
-  );
-  // Left (South): 120 121 122 123 124
-  const L1_LEFT = tilesV(
-    ['120','121','122','123','124'],
-    l1, TH1, t1+G1, b1-G1
-  );
-
-  /* ── LEVEL 2 ──────────────────────────────────────────────────────────────── */
-  // Top (West): 219 220 | Platinum1 Platinum Platinum2 | 348 349 350 | 301 302 303
-  const L2_TOP = tilesH(
-    ['219','220','Platinum1','Platinum','Platinum2','348','349','350','301','302','303'],
-    l2+G2, r2-G2, t2, TH2
-  );
-  // Right (North): 304–325 (22 sections)
-  const L2_RIGHT = tilesV(
-    ['304','305','306','307','308','309','310','311','312','313',
-     '314','315','316','317','318','319','320','321','322','323','324','325'],
-    r2-TH2, TH2, t2+G2, b2-G2
-  );
-  // Bottom (East): 211 | GoldF05 GoldF04 GoldF03 GoldF02 GoldF01 | 210
-  const L2_BOT = tilesH(
-    ['211','GoldF05','GoldF04','GoldF03','GoldF02','GoldF01','210'],
-    l2+G2, r2-G2, b2-TH2, TH2
-  );
-  // Left (South): 201–218 going top to bottom (18 sections)
-  const L2_LEFT = tilesV(
-    ['218','217','216','215','214','213','212',
-     '209','208','207','206','205','204','203','202','201'],
-    l2, TH2, t2+G2, b2-G2
-  );
-
-  // Extra section band on South side: 326–347 (22 sections)
-  // Rendered as a second column to the left of L3_LEFT, sharing the same background
-  // Uses EXTRA_LEFT_X which is exactly l3 - EXTRA_LEFT_W (flush against L3)
-  const L2_EXTRA_LEFT = tilesV(
-    ['347','346','345','344','343','342','341','340','339','338',
-     '337','336','335','334','333','332','331','330','329','328','327','326'],
-    EXTRA_LEFT_X, EXTRA_LEFT_W-1, t3+G3+4, b3-G3-4
-  );
-
-  /* ── LEVEL 3 ──────────────────────────────────────────────────────────────── */
-  // Top (West): 432 433 434 435 401 402 403 404
-  const L3_TOP = tilesH(
-    ['432','433','434','435','401','402','403','404'],
-    l3+G3, r3-G3, t3, TH3
-  );
-  // Right (North): 405 406 407 408 409 410 411 412
-  const L3_RIGHT = tilesV(
-    ['405','406','407','408','409','410','411','412'],
-    r3-TH3, TH3, t3+G3, b3-G3
-  );
-  // Bottom (East): 413 414 415 416 417 418 419 420 421 422
-  const L3_BOT = tilesH(
-    ['413','414','415','416','417','418','419','420','421','422'],
-    l3+G3, r3-G3, b3-TH3, TH3
-  );
-  // Left (South): 431 430 429 428 427 426 425 424 423
-  const L3_LEFT = tilesV(
-    ['431','430','429','428','427','426','425','424','423'],
-    l3, TH3, t3+G3, b3-G3
-  );
-
-  const ALL_TILES = [
-    ...L1_TOP, ...L1_RIGHT, ...L1_BOT, ...L1_LEFT,
-    ...L2_TOP, ...L2_RIGHT, ...L2_BOT, ...L2_LEFT, ...L2_EXTRA_LEFT,
-    ...L3_TOP, ...L3_RIGHT, ...L3_BOT, ...L3_LEFT,
+  /* ── TILE LAYOUT AROUND ALL 4 ROUNDED RINGS ──────────────────────────────── */
+  // Level 1 (innermost): 101–128
+  const L1_TILES = [
+    ...makeBand(['125'], RING1I, RING1, 7.0, 8.0),
+    ...makeBand(['126','127','128','101','102','103','104'], RING1I, RING1, 0.0, 1.0),
+    ...makeBand(['105'], RING1I, RING1, 1.0, 2.0),
+    ...makeBand(['106','107','108','109'], RING1I, RING1, 2.0, 3.0),
+    ...makeBand(['110'], RING1I, RING1, 3.0, 4.0),
+    ...makeBand(['111','112','113','114','115','116','117','118'], RING1I, RING1, 4.0, 5.0),
+    ...makeBand(['119'], RING1I, RING1, 5.0, 6.0),
+    ...makeBand(['120','121','122','123','124'], RING1I, RING1, 6.0, 7.0),
   ];
+
+  // Level 2: 201–220 + Platinum + Gold
+  const L2_TILES = [
+    ...makeBand(['218'], RING2I, RING2, 7.0, 8.0),
+    ...makeBand(['219','220','Platinum1','Platinum','Platinum2','201','202'], RING2I, RING2, 0.0, 1.0, [0.9,0.9,1.25,1.45,1.25,0.9,0.9]),
+    ...makeBand(['203'], RING2I, RING2, 1.0, 2.0),
+    ...makeBand(['204','205','206','207','208'], RING2I, RING2, 2.0, 3.0),
+    ...makeBand(['209'], RING2I, RING2, 3.0, 4.0),
+    ...makeBand(['210','GoldF01','GoldF02','GoldF03','GoldF04','GoldF05','211'], RING2I, RING2, 4.0, 5.0),
+    ...makeBand(['212'], RING2I, RING2, 5.0, 6.0),
+    ...makeBand(['213','214','215','216','217'], RING2I, RING2, 6.0, 7.0),
+  ];
+
+  // Skybox ring: 301–350 + Reserved
+  const SB_TILES = [
+    ...makeBand(['347'], RINGSBI, RINGSB, 7.1, 7.9),
+    ...makeBand(['348','349','350','Reserved','301','302','303'], RINGSBI, RINGSB, 0.0, 1.0, [1,1,1,2.2,1,1,1]),
+    ...makeBand(['304'], RINGSBI, RINGSB, 1.1, 1.9),
+    ...makeBand(['305','306','307','308','309','310','311','312','313','314','315'], RINGSBI, RINGSB, 2.0, 3.0),
+    ...makeBand(['316'], RINGSBI, RINGSB, 3.1, 3.9),
+    ...makeBand(['317','318','319','320','321','322','323','324','325','326','327','328','329','330','331','332','333'], RINGSBI, RINGSB, 4.0, 5.0),
+    ...makeBand(['334'], RINGSBI, RINGSB, 5.1, 5.9),
+    ...makeBand(['335','336','337','338','339','340','341','342','343','344','345','346'], RINGSBI, RINGSB, 6.0, 7.0),
+  ];
+
+  // Level 3 (outermost): 401–435 + Media
+  const L3_TILES = [
+    ...makeBand(['432'], RING3I, RING3, 7.0, 8.0),
+    ...makeBand(['433','434','435','Media','401','402'], RING3I, RING3, 0.0, 1.0),
+    ...makeBand(['403','404'], RING3I, RING3, 1.0, 2.0),
+    ...makeBand(['405','406','407','408','409','410','411'], RING3I, RING3, 2.0, 3.0),
+    ...makeBand(['412','413'], RING3I, RING3, 3.0, 4.0),
+    ...makeBand(['414','415','416','417','418','419','420','421','422'], RING3I, RING3, 4.0, 5.0),
+    ...makeBand(['423','424'], RING3I, RING3, 5.0, 6.0),
+    ...makeBand(['425','426','427','428','429','430','431'], RING3I, RING3, 6.0, 7.0),
+  ];
+
+  const ALL_TILES = [...L1_TILES, ...L2_TILES, ...SB_TILES, ...L3_TILES];
 
   /* ── STATE ────────────────────────────────────────────────────────────────── */
   let activeLevel = null;
   let activeSection = null;
+  let selectedSet = new Set();
+  let activeTierFilter = null; // Optional tier object from checkout.js
 
-  /* ── ZONE COLOR ───────────────────────────────────────────────────────────── */
-  const ZONE_COLOR = {
-    L1: C.L1, L2: C.L2, L3: C.L3,
-    gold: C.gold, platinum: C.platinum, reserved: C.reserved,
-  };
-  function tileFill(id) {
+  function tierForSection(id) {
+    const tiers = window._TSC_TIERS;
+    if (!Array.isArray(tiers)) return null;
+    return tiers.find(t => t.enabled !== false && Array.isArray(t.sections) && t.sections.includes(id)) || null;
+  }
+
+  function isSectionUnavailable(id) {
     const d = SDATA[id];
-    if (!d) return C.soon;
-    if (id === activeSection) return C.selected;
-    if (d.status === 'soldout') return C.soldout;
-    if (d.status === 'taken')   return C.reserved;
+    if (!d || d.status === 'soldout' || d.status === 'taken') return true;
+    if (Array.isArray(window._TSC_TIERS) && !tierForSection(id)) return true;
+    return false;
+  }
+
+  function isSelected(id) {
+    return id === activeSection || selectedSet.has(id);
+  }
+
+  function tileFill(id) {
+    const c = pal();
+    const d = SDATA[id];
+    if (!d) return c.available;
+    if (isSelected(id)) return c.selected;
+    if (d.status === 'soldout') return c.soldout;
+    if (d.status === 'taken') return c.reserved;
+    return c.available;
+  }
+
+  function tileOpacity(id) {
+    const d = SDATA[id];
+    if (!d) return 1;
+    if (isSelected(id)) return 1;
+    if (activeTierFilter && Array.isArray(activeTierFilter.sections)) {
+      return activeTierFilter.sections.includes(id) ? 1 : 0.35;
+    }
     if (activeLevel) {
       const matches = d.zone === activeLevel ||
-        (activeLevel === 'L2' && (d.zone === 'gold' || d.zone === 'platinum'));
-      return matches ? (ZONE_COLOR[d.zone] || C.L1) : C.dimmed;
+        (activeLevel === 'L2' && (d.zone === 'gold' || d.zone === 'platinum' || d.zone === 'skybox'));
+      return matches ? 1 : 0.35;
     }
-    // available: show zone color
-    return ZONE_COLOR[d.zone] || C.L1;
+    return 1;
   }
 
   /* ── BUILD SVG ────────────────────────────────────────────────────────────── */
+  let svgRefs = {};
+
   function buildSVG() {
+    const c = pal();
     const svg = el('svg', {
       viewBox: `0 0 ${VW} ${VH}`,
-      style: `width:100%;height:100%;display:block;cursor:grab;background:${C.bg}`,
+      style: `width:100%;height:100%;display:block;cursor:grab;background:${c.bg}`,
       id: 'stadium-svg',
     });
 
-    // Defs (hatch pattern for sold-out)
     const defs = el('defs', {}, svg);
-    const pat = el('pattern', { id:'hatch', patternUnits:'userSpaceOnUse', width:'6', height:'6', patternTransform:'rotate(45)' }, defs);
-    el('line', { x1:'0',y1:'0',x2:'0',y2:'6', stroke:'rgba(255,255,255,0.28)', 'stroke-width':'2.5' }, pat);
+    const pat = el('pattern', { id: 'hatch', patternUnits: 'userSpaceOnUse', width: '6', height: '6', patternTransform: 'rotate(45)' }, defs);
+    const hatchLine = el('line', { x1: '0', y1: '0', x2: '0', y2: '6', stroke: c.hatch, 'stroke-width': '2.5' }, pat);
 
-    // Ring backgrounds (fill between rings with slightly different greys for depth)
-    el('rect', { x:0,y:0,width:VW,height:VH, fill:C.bg }, svg);
-    el('path', { d:rrectPath(RING3), fill:'#dee3ec' }, svg);
-    el('path', { d:rrectPath(RING2), fill:'#e4e9f0' }, svg);
-    el('path', { d:rrectPath(RING1), fill:'#eaecf3' }, svg);
-    el('path', { d:rrectPath(RING1I), fill:'#d8dce8' }, svg);
+    const bgRect = el('rect', { x: 0, y: 0, width: VW, height: VH, fill: c.bg }, svg);
+    const r3 = el('path', { d: rrectPath(RING3), fill: c.ring3 }, svg);
+    const r2 = el('path', { d: rrectPath(RING2), fill: c.ring2 }, svg);
+    const r1 = el('path', { d: rrectPath(RING1), fill: c.ring1 }, svg);
+    const ri = el('path', { d: rrectPath(RING1I), fill: c.ringIn }, svg);
 
-    // Extra South column background (flush connector to L3)
-    el('rect', { x:EXTRA_LEFT_X, y:t3+G3, width:EXTRA_LEFT_W+1, height:b3-t3-G3*2, fill:'#dee3ec' }, svg);
+    // Pitch
+    const cp = el('clipPath', { id: 'pc' }, defs);
+    el('path', { d: rrectPath(PITCH) }, cp);
+    const pitchBg = el('path', { d: rrectPath(PITCH), fill: c.pitch }, svg);
 
-    // ── Pitch ──
-    const pitchCR = PITCH[4];
-    const pitchClipId = 'pc';
-    const cp = el('clipPath', { id:pitchClipId }, defs);
-    el('path', { d:rrectPath(PITCH) }, cp);
-
-    el('path', { d:rrectPath(PITCH), fill:C.pitch }, svg);
-
-    // Alternating vertical grass stripes
-    const stripG = el('g', { 'clip-path':`url(#${pitchClipId})`, 'pointer-events':'none' }, svg);
-    const nsw = 6, sw = (rp-lp)/nsw;
-    for (let i=0;i<nsw;i+=2) {
-      el('rect', { x:lp+i*sw, y:tp, width:sw, height:bp-tp, fill:C.pitchAlt, opacity:'0.5' }, stripG);
+    const [lp, tp, rp, bp] = PITCH;
+    const stripG = el('g', { 'clip-path': 'url(#pc)', 'pointer-events': 'none' }, svg);
+    const nsw = 6, sw = (rp - lp) / nsw;
+    const pitchStrips = [];
+    for (let i = 0; i < nsw; i += 2) {
+      pitchStrips.push(el('rect', { x: lp + i * sw, y: tp, width: sw, height: bp - tp, fill: c.pitchAlt, opacity: '0.5' }, stripG));
     }
 
-    // Pitch lines
-    const lineG = el('g', { 'clip-path':`url(#${pitchClipId})`, fill:'none', stroke:C.pitchLine, 'stroke-width':'2', 'pointer-events':'none' }, svg);
-    const pcx = (lp+rp)/2, pcy = (tp+bp)/2, pw = rp-lp, ph = bp-tp;
-    // Halfway line
-    el('line', { x1:pcx, y1:tp, x2:pcx, y2:bp }, lineG);
-    // Centre circle & spot
-    el('circle', { cx:pcx, cy:pcy, r:'50' }, lineG);
-    el('circle', { cx:pcx, cy:pcy, r:'4', fill:C.pitchLine, stroke:'none' }, lineG);
-    // Penalty areas (left & right, landscape orientation)
-    const paW=92, paH=118;
-    el('rect', { x:lp, y:pcy-paH/2, width:paW, height:paH }, lineG);
-    el('rect', { x:rp-paW, y:pcy-paH/2, width:paW, height:paH }, lineG);
-    // 6-yard boxes
-    el('rect', { x:lp, y:pcy-40, width:30, height:80 }, lineG);
-    el('rect', { x:rp-30, y:pcy-40, width:30, height:80 }, lineG);
-    // Goals
-    el('rect', { x:lp-8, y:pcy-26, width:8, height:52, stroke:C.pitchLine }, lineG);
-    el('rect', { x:rp, y:pcy-26, width:8, height:52, stroke:C.pitchLine }, lineG);
-    // Penalty spots
-    el('circle', { cx:lp+66, cy:pcy, r:'3', fill:C.pitchLine, stroke:'none' }, svg);
-    el('circle', { cx:rp-66, cy:pcy, r:'3', fill:C.pitchLine, stroke:'none' }, svg);
-    // Corner arcs
-    ['0','0','1','1'].forEach((_,k) => {
-      const cx2 = k<2 ? lp : rp, cy2 = k%2===0 ? tp : bp;
-      el('path', {
-        d:`M${cx2+(k<2?12:0)},${cy2} A12,12 0 0 ${k<2?1:0} ${cx2},${cy2+(k%2===0?12:0)}`,
-      }, lineG);
-    });
+    const lineG = el('g', { 'clip-path': 'url(#pc)', fill: 'none', stroke: c.pitchLine, 'stroke-width': '2', 'pointer-events': 'none' }, svg);
+    const pcx = (lp + rp) / 2, pcy = (tp + bp) / 2;
+    el('line', { x1: pcx, y1: tp, x2: pcx, y2: bp }, lineG);
+    el('circle', { cx: pcx, cy: pcy, r: '50' }, lineG);
+    const centerSpot = el('circle', { cx: pcx, cy: pcy, r: '4', fill: c.pitchLine, stroke: 'none' }, lineG);
+    const paW = 92, paH = 118;
+    el('rect', { x: lp, y: pcy - paH / 2, width: paW, height: paH }, lineG);
+    el('rect', { x: rp - paW, y: pcy - paH / 2, width: paW, height: paH }, lineG);
+    el('rect', { x: lp, y: pcy - 40, width: 30, height: 80 }, lineG);
+    el('rect', { x: rp - 30, y: pcy - 40, width: 30, height: 80 }, lineG);
+    el('rect', { x: lp - 8, y: pcy - 26, width: 8, height: 52, stroke: c.pitchLine }, lineG);
+    el('rect', { x: rp, y: pcy - 26, width: 8, height: 52, stroke: c.pitchLine }, lineG);
+    const penL = el('circle', { cx: lp + 66, cy: pcy, r: '3', fill: c.pitchLine, stroke: 'none' }, svg);
+    const penR = el('circle', { cx: rp - 66, cy: pcy, r: '3', fill: c.pitchLine, stroke: 'none' }, svg);
 
-    // Club crests on pitch (semi-transparent)
-    const crestG = el('g', { 'clip-path':`url(#${pitchClipId})`, 'pointer-events':'none', opacity:'0.3' }, svg);
-    el('image', { x:pcx-150-36, y:pcy-36, width:72, height:72, href:'/seats/crest-away-360.webp' }, crestG);
-    el('image', { x:pcx+150-36, y:pcy-36, width:72, height:72, href:'/seats/crest-home-360.webp' }, crestG);
+    const crestG = el('g', { 'clip-path': 'url(#pc)', 'pointer-events': 'none', opacity: '0.35' }, svg);
+    el('image', { x: pcx - 140 - 36, y: pcy - 36, width: 72, height: 72, href: '/seats/crest-away-360.webp' }, crestG);
+    el('image', { x: pcx + 140 - 36, y: pcy - 36, width: 72, height: 72, href: '/seats/crest-home-360.webp' }, crestG);
 
-    // ── Section tiles ──
-    const secG = el('g', { id:'sec-group' }, svg);
+    // Section tiles
+    const secG = el('g', { id: 'sec-group' }, svg);
     ALL_TILES.forEach(tile => {
       const d = SDATA[tile.id];
       if (!d) return;
@@ -315,75 +347,132 @@
         'data-zone': d.zone,
         'data-status': d.status,
         class: 'map-sec',
-        style: 'cursor:pointer',
+        style: d.status === 'taken' ? 'cursor:default' : 'cursor:pointer',
       }, secG);
-      el('rect', {
-        x:tile.x+0.5, y:tile.y+0.5,
-        width:Math.max(tile.w-1,1), height:Math.max(tile.h-1,1),
+      el('path', {
+        d: tile.d,
+        class: 'map-tile',
         fill: tileFill(tile.id),
-        rx:'2', ry:'2',
-        stroke:'#fff', 'stroke-width':'1',
+        stroke: c.stroke,
+        'stroke-width': '1.2',
+        'stroke-linejoin': 'round',
       }, g);
-      if (d.status === 'soldout') {
-        el('rect', {
-          x:tile.x+0.5, y:tile.y+0.5,
-          width:Math.max(tile.w-1,1), height:Math.max(tile.h-1,1),
-          rx:'2', fill:'url(#hatch)', stroke:'none', 'pointer-events':'none',
+      if (d.status === 'soldout' || d.status === 'taken') {
+        el('path', {
+          d: tile.d,
+          class: 'map-hatch',
+          fill: 'url(#hatch)',
+          stroke: 'none',
+          'pointer-events': 'none',
         }, g);
       }
-      // Label — only if tile is large enough
-      const minDim = Math.min(tile.w, tile.h);
-      if (minDim >= 14) {
-        const fs = minDim >= 24 ? 10 : minDim >= 18 ? 9 : 7.5;
+      if (tile.minDim >= 15) {
+        const fs = tile.minDim >= 30 ? 11 : tile.minDim >= 20 ? 9.5 : 7.5;
         const lbl = el('text', {
-          x: tile.x + tile.w/2,
-          y: tile.y + tile.h/2,
-          'text-anchor':'middle',
-          'dominant-baseline':'middle',
+          x: tile.cx.toFixed(1),
+          y: tile.cy.toFixed(1),
+          'text-anchor': 'middle',
+          'dominant-baseline': 'middle',
           'font-size': fs,
-          'font-family':'system-ui,-apple-system,sans-serif',
-          'font-weight':'600',
-          fill: d.status === 'soldout' ? '#8a95a3' : '#374151',
-          'pointer-events':'none',
-          'user-select':'none',
+          'font-family': 'system-ui,-apple-system,sans-serif',
+          'font-weight': '600',
+          fill: d.status === 'soldout' || d.status === 'taken' ? c.labelSold : c.label,
+          'pointer-events': 'none',
+          'user-select': 'none',
         }, g);
         const shortLabel = tile.id
-          .replace('GoldF','F')
-          .replace('Platinum1','PL1')
-          .replace('Platinum2','PL2')
-          .replace('Platinum','PL')
-          .replace('Reserved','Res')
-          .replace('Media','Med');
+          .replace('GoldF', 'F')
+          .replace('Platinum1', 'PL1')
+          .replace('Platinum2', 'PL2')
+          .replace('Platinum', 'PL')
+          .replace('Reserved', 'Res')
+          .replace('Media', '');
         lbl.textContent = shortLabel;
       }
     });
 
-    // Ring border lines (clean separation between rings)
-    [RING1, RING2, RING3].forEach(ring => {
-      el('path', { d:rrectPath(ring), fill:'none', stroke:'rgba(255,255,255,0.7)', 'stroke-width':'2', 'pointer-events':'none' }, svg);
-    });
-    el('path', { d:rrectPath(RING1I), fill:'none', stroke:'rgba(255,255,255,0.5)', 'stroke-width':'1.5', 'pointer-events':'none' }, svg);
+    const ringBorders = [RING1, RING2, RINGSB, RING3].map(ring =>
+      el('path', { d: rrectPath(ring), fill: 'none', stroke: c.ringStroke, 'stroke-width': '1.5', 'pointer-events': 'none' }, svg)
+    );
 
-    // Compass labels
-    [[VW/2,24,'WEST'],[VW/2,VH-14,'EAST'],[26,VH/2,'SOUTH'],[VW-26,VH/2,'NORTH']].forEach(([x,y,t]) => {
-      el('text',{x,y,'text-anchor':'middle','dominant-baseline':'middle','font-size':'14','font-weight':'700','font-family':'system-ui,sans-serif',fill:'#374151','pointer-events':'none'},svg).textContent=t;
+    const compassLabels = [[VW / 2, 14, 'WEST'], [VW / 2, VH - 10, 'EAST'], [28, VH / 2, 'SOUTH'], [VW - 28, VH / 2, 'NORTH']].map(([x, y, t]) => {
+      const lbl = el('text', {
+        x, y, 'text-anchor': 'middle', 'dominant-baseline': 'middle',
+        'font-size': '13', 'font-weight': '700', 'font-family': 'system-ui,sans-serif',
+        fill: c.compass, 'pointer-events': 'none',
+      }, svg);
+      lbl.textContent = t;
+      return lbl;
     });
 
+    svgRefs = { svg, bgRect, r3, r2, r1, ri, pitchBg, pitchStrips, lineG, centerSpot, penL, penR, hatchLine, ringBorders, compassLabels };
     return svg;
   }
 
-  /* ── COLOR UPDATE ─────────────────────────────────────────────────────────── */
+  /* ── COLOR & THEME UPDATE ────────────────────────────────────────────────── */
   function updateColors(animate) {
-    document.querySelectorAll('.map-sec rect:first-child').forEach(rect => {
-      const id = rect.closest('.map-sec').dataset.section;
+    const c = pal();
+    document.querySelectorAll('.map-sec').forEach(g => {
+      const id = g.dataset.section;
+      const d = SDATA[id];
+      const tile = g.querySelector('.map-tile');
+      const txt = g.querySelector('text');
+      if (!tile) return;
       const fill = tileFill(id);
+      const op = tileOpacity(id);
+      tile.setAttribute('stroke', c.stroke);
+      if (txt && d) {
+        if (isSelected(id)) txt.setAttribute('fill', c.labelSel);
+        else if (d.status === 'soldout' || d.status === 'taken') txt.setAttribute('fill', c.labelSold);
+        else txt.setAttribute('fill', c.label);
+      }
       if (animate && window.anime) {
-        anime({ targets:rect, fill, duration:260, easing:'easeOutQuad' });
+        anime({ targets: tile, fill, opacity: op, duration: 220, easing: 'easeOutQuad' });
       } else {
-        rect.setAttribute('fill', fill);
+        tile.setAttribute('fill', fill);
+        tile.setAttribute('opacity', String(op));
       }
     });
   }
+
+  window._updateMapTheme = function () {
+    const c = pal();
+    if (!svgRefs.svg) return;
+    svgRefs.svg.style.background = c.bg;
+    svgRefs.bgRect.setAttribute('fill', c.bg);
+    svgRefs.r3.setAttribute('fill', c.ring3);
+    svgRefs.r2.setAttribute('fill', c.ring2);
+    svgRefs.r1.setAttribute('fill', c.ring1);
+    svgRefs.ri.setAttribute('fill', c.ringIn);
+    svgRefs.pitchBg.setAttribute('fill', c.pitch);
+    svgRefs.pitchStrips.forEach(s => s.setAttribute('fill', c.pitchAlt));
+    svgRefs.lineG.setAttribute('stroke', c.pitchLine);
+    svgRefs.centerSpot.setAttribute('fill', c.pitchLine);
+    svgRefs.penL.setAttribute('fill', c.pitchLine);
+    svgRefs.penR.setAttribute('fill', c.pitchLine);
+    svgRefs.hatchLine.setAttribute('stroke', c.hatch);
+    svgRefs.ringBorders.forEach(rb => rb.setAttribute('stroke', c.ringStroke));
+    svgRefs.compassLabels.forEach(cl => cl.setAttribute('fill', c.compass));
+    const wrap = document.getElementById('sp-imgmap');
+    if (wrap) wrap.style.background = c.bg;
+    updateColors(false);
+  };
+
+  window._setMapTierFilter = function (tier) {
+    activeTierFilter = tier || null;
+    updateColors(true);
+  };
+
+  window._selectMapSection = function (id) {
+    activeSection = id || null;
+    updateColors(true);
+  };
+
+  window._setSelectedSections = function (ids) {
+    selectedSet = new Set(Array.isArray(ids) ? ids : []);
+    activeSection = null;
+    updateColors(true);
+  };
 
   /* ── ANIME LOADER ─────────────────────────────────────────────────────────── */
   function loadAnime(cb) {
@@ -397,134 +486,125 @@
   /* ── SECTION CLICK ────────────────────────────────────────────────────────── */
   function onSectionClick(id) {
     const d = SDATA[id];
-    if (!d || d.status === 'soldout' || d.status === 'taken') {
-      // Flash
-      if (window.anime) {
-        const r = document.querySelector(`[data-section="${id}"] rect:first-child`);
-        if (r) anime({ targets:r, fill:['#5a6472',tileFill(id)], duration:400 });
-      }
+    if (!d || isSectionUnavailable(id)) {
+      showTooltip(id, d);
       return;
     }
-    const was = activeSection === id;
-    activeSection = was ? null : id;
-    updateColors(true);
-    if (!was && window.anime) {
-      const r = document.querySelector(`[data-section="${id}"] rect:first-child`);
-      if (r) anime({ targets:r, opacity:[0.6,1], duration:300, easing:'easeOutBack' });
-    }
-    // Sync list card highlight
-    document.querySelectorAll('.sp_card').forEach(c => {
-      const nm = c.querySelector('.sp_cname');
-      if (!nm) return;
-      const txt = nm.textContent.trim().toLowerCase();
-      const matches = txt.includes(id.toLowerCase()) || txt.includes((d.label||id).toLowerCase());
-      c.classList.toggle('sel', matches && !was);
-      if (matches && !was) c.scrollIntoView({ behavior:'smooth', block:'nearest' });
-    });
     showTooltip(id, d);
+    window.dispatchEvent(new CustomEvent('tsc:section-select', { detail: { id } }));
   }
 
   /* ── TOOLTIP ──────────────────────────────────────────────────────────────── */
   function showTooltip(id, d) {
     const tip = document.querySelector('.sp_tip');
-    if (!tip) return;
+    if (!tip || !d) return;
     const tiptxt = tip.querySelector('.sp_tiptxt');
-    const zl = {L1:'Level 1',L2:'Level 2',L3:'Level 3',gold:'Gold',platinum:'Platinum',reserved:'Reserved'}[d.zone]||d.zone;
-    const st = d.status==='soldout'?'Sold out':'Selling soon';
-    if (tiptxt) tiptxt.innerHTML = `<b>${id.replace('GoldF','Gold F')}</b><br><span class="mut">${zl} · ${st}</span>`;
+    const zl = { L1: 'Level 1', L2: 'Level 2', L3: 'Level 3', gold: 'Gold', platinum: 'Platinum', skybox: 'Skybox', reserved: 'Reserved' }[d.zone] || d.zone;
+    const tier = tierForSection(id);
+    const labelName = d.zone === 'skybox' ? `Skybox ${id}` : (id.startsWith('GoldF') ? id.replace('GoldF', 'Gold F') : (id.startsWith('Platinum') ? id : `Section ${id}`));
+    let statusTxt = 'Unavailable';
+    if (d.status === 'soldout') statusTxt = 'Sold out';
+    else if (d.status === 'taken') statusTxt = 'Reserved';
+    else if (tier) statusTxt = `KSh ${Number(tier.price).toLocaleString('en-KE')}`;
+    if (tiptxt) tiptxt.innerHTML = `<b>${labelName}</b><br><span class="mut">${zl} · ${statusTxt}</span>`;
+
     const tile = ALL_TILES.find(t => t.id === id);
     if (tile) {
       const svg = document.getElementById('stadium-svg');
       const wrap = document.getElementById('sp-imgmap');
       if (svg && wrap) {
         const sr = svg.getBoundingClientRect(), wr = wrap.getBoundingClientRect();
-        const sx = sr.width/VW, sy = sr.height/VH;
-        tip.style.left = ((tile.x+tile.w/2)*sx + sr.left - wr.left) + 'px';
-        tip.style.top  = (Math.max(0,(tile.y)*sy + sr.top - wr.top - 65)) + 'px';
+        const sx = sr.width / VW, sy = sr.height / VH;
+        tip.style.left = (tile.cx * sx + sr.left - wr.left) + 'px';
+        tip.style.top = Math.max(8, tile.cy * sy + sr.top - wr.top - 52) + 'px';
       }
     }
     tip.style.opacity = '1';
     clearTimeout(tip._t);
-    tip._t = setTimeout(()=>{ tip.style.opacity='0'; }, 3000);
+    tip._t = setTimeout(() => { tip.style.opacity = '0'; }, 3000);
   }
 
   /* ── HOVER ────────────────────────────────────────────────────────────────── */
   function setupHover(svg) {
     svg.addEventListener('mouseover', e => {
       const g = e.target.closest('.map-sec');
-      if (!g || g.dataset.section === activeSection) return;
+      if (!g || isSelected(g.dataset.section)) return;
       const d = SDATA[g.dataset.section];
-      if (!d || (d.status !== 'soon' && d.status !== 'available')) return;
-      const r = g.querySelector('rect:first-child');
-      if (r) r.setAttribute('fill', C.soonHov);
+      if (!d || d.status !== 'available') return;
+      const r = g.querySelector('.map-tile');
+      if (r) r.setAttribute('fill', pal().availHov);
     });
     svg.addEventListener('mouseout', e => {
       const g = e.target.closest('.map-sec');
-      if (!g || g.dataset.section === activeSection) return;
-      const r = g.querySelector('rect:first-child');
+      if (!g || isSelected(g.dataset.section)) return;
+      const r = g.querySelector('.map-tile');
       if (r) r.setAttribute('fill', tileFill(g.dataset.section));
     });
   }
 
   /* ── ZOOM / PAN ───────────────────────────────────────────────────────────── */
   function setupZoomPan(wrap, svg) {
-    let vb = {x:0,y:0,w:VW,h:VH};
-    function applyVB() { svg.setAttribute('viewBox',`${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }
-    function zoomAt(cx,cy,f) {
-      const nw=Math.max(400,Math.min(2800,vb.w*f));
-      const nh=nw*(VH/VW);
-      vb.x=cx-(cx-vb.x)*(nw/vb.w); vb.y=cy-(cy-vb.y)*(nh/vb.h); vb.w=nw; vb.h=nh; applyVB();
+    let vb = { x: 0, y: 0, w: VW, h: VH };
+    function applyVB() { svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`); }
+    function zoomAt(cx, cy, f) {
+      const nw = Math.max(360, Math.min(2600, vb.w * f));
+      const nh = nw * (VH / VW);
+      vb.x = cx - (cx - vb.x) * (nw / vb.w); vb.y = cy - (cy - vb.y) * (nh / vb.h); vb.w = nw; vb.h = nh; applyVB();
     }
     function resetVB() {
       if (window.anime) {
-        const o={...vb};
-        anime({targets:o,x:0,y:0,w:VW,h:VH,duration:400,easing:'easeOutQuad',
-          update:()=>{vb={...o};applyVB()}});
-      } else { vb={x:0,y:0,w:VW,h:VH}; applyVB(); }
+        const o = { ...vb };
+        anime({ targets: o, x: 0, y: 0, w: VW, h: VH, duration: 350, easing: 'easeOutQuad', update: () => { vb = { ...o }; applyVB(); } });
+      } else { vb = { x: 0, y: 0, w: VW, h: VH }; applyVB(); }
     }
-    document.querySelector('[aria-label="Zoom in"]')   .addEventListener('click',()=>zoomAt(vb.x+vb.w/2,vb.y+vb.h/2,0.72));
-    document.querySelector('[aria-label="Zoom out"]')  .addEventListener('click',()=>zoomAt(vb.x+vb.w/2,vb.y+vb.h/2,1.38));
-    document.querySelector('[aria-label="Reset view"]').addEventListener('click',resetVB);
-    wrap.addEventListener('wheel',e=>{
+    document.querySelector('[aria-label="Zoom in"]')?.addEventListener('click', () => zoomAt(vb.x + vb.w / 2, vb.y + vb.h / 2, 0.72));
+    document.querySelector('[aria-label="Zoom out"]')?.addEventListener('click', () => zoomAt(vb.x + vb.w / 2, vb.y + vb.h / 2, 1.38));
+    document.querySelector('[aria-label="Reset view"]')?.addEventListener('click', resetVB);
+    wrap.addEventListener('wheel', e => {
       e.preventDefault();
-      const r=wrap.getBoundingClientRect();
-      zoomAt(((e.clientX-r.left)/r.width)*vb.w+vb.x,((e.clientY-r.top)/r.height)*vb.h+vb.y,e.deltaY<0?0.85:1.18);
-    },{passive:false});
-    let dr=false,mx0,my0,vbx0,vby0;
-    wrap.addEventListener('mousedown',e=>{dr=true;mx0=e.clientX;my0=e.clientY;vbx0=vb.x;vby0=vb.y;svg.style.cursor='grabbing';});
-    window.addEventListener('mousemove',e=>{
-      if(!dr)return;
-      const r=wrap.getBoundingClientRect();
-      vb.x=vbx0-((e.clientX-mx0)/r.width)*vb.w;
-      vb.y=vby0-((e.clientY-my0)/r.height)*vb.h;
+      const r = wrap.getBoundingClientRect();
+      zoomAt(((e.clientX - r.left) / r.width) * vb.w + vb.x, ((e.clientY - r.top) / r.height) * vb.h + vb.y, e.deltaY < 0 ? 0.85 : 1.18);
+    }, { passive: false });
+
+    let dr = false, moved = false, mx0, my0, vbx0, vby0;
+    wrap.addEventListener('mousedown', e => { dr = true; moved = false; mx0 = e.clientX; my0 = e.clientY; vbx0 = vb.x; vby0 = vb.y; svg.style.cursor = 'grabbing'; });
+    window.addEventListener('mousemove', e => {
+      if (!dr) return;
+      if (Math.hypot(e.clientX - mx0, e.clientY - my0) > 4) moved = true;
+      const r = wrap.getBoundingClientRect();
+      vb.x = vbx0 - ((e.clientX - mx0) / r.width) * vb.w;
+      vb.y = vby0 - ((e.clientY - my0) / r.height) * vb.h;
       applyVB();
     });
-    window.addEventListener('mouseup',()=>{dr=false;svg.style.cursor='grab';});
-    let tx0,ty0,tvbx,tvby;
-    wrap.addEventListener('touchstart',e=>{if(e.touches.length===1){tx0=e.touches[0].clientX;ty0=e.touches[0].clientY;tvbx=vb.x;tvby=vb.y;}},{passive:true});
-    wrap.addEventListener('touchmove',e=>{
-      if(e.touches.length!==1)return; e.preventDefault();
-      const r=wrap.getBoundingClientRect();
-      vb.x=tvbx-((e.touches[0].clientX-tx0)/r.width)*vb.w;
-      vb.y=tvby-((e.touches[0].clientY-ty0)/r.height)*vb.h;
+    window.addEventListener('mouseup', () => { dr = false; svg.style.cursor = 'grab'; });
+
+    let tx0, ty0, tvbx, tvby;
+    wrap.addEventListener('touchstart', e => { if (e.touches.length === 1) { tx0 = e.touches[0].clientX; ty0 = e.touches[0].clientY; tvbx = vb.x; tvby = vb.y; } }, { passive: true });
+    wrap.addEventListener('touchmove', e => {
+      if (e.touches.length !== 1) return;
+      e.preventDefault();
+      const r = wrap.getBoundingClientRect();
+      vb.x = tvbx - ((e.touches[0].clientX - tx0) / r.width) * vb.w;
+      vb.y = tvby - ((e.touches[0].clientY - ty0) / r.height) * vb.h;
       applyVB();
-    },{passive:false});
-    svg.addEventListener('click',e=>{
-      if(dr)return;
-      const g=e.target.closest('.map-sec');
-      if(g) onSectionClick(g.dataset.section);
+    }, { passive: false });
+
+    svg.addEventListener('click', e => {
+      if (moved) return;
+      const g = e.target.closest('.map-sec');
+      if (g) onSectionClick(g.dataset.section);
     });
   }
 
   /* ── LEVEL CHIPS ──────────────────────────────────────────────────────────── */
   function setupChips() {
-    document.querySelectorAll('.sp_maptiers .sp_chip').forEach(chip=>{
-      chip.addEventListener('click',()=>{
+    document.querySelectorAll('.sp_maptiers .sp_chip').forEach(chip => {
+      chip.addEventListener('click', () => {
         const lvl = 'L' + chip.textContent.trim().slice(-1);
         const was = chip.getAttribute('aria-pressed') === 'true';
-        document.querySelectorAll('.sp_maptiers .sp_chip').forEach(c=>c.setAttribute('aria-pressed','false'));
+        document.querySelectorAll('.sp_maptiers .sp_chip').forEach(c => c.setAttribute('aria-pressed', 'false'));
         activeLevel = was ? null : lvl;
-        if (!was) chip.setAttribute('aria-pressed','true');
+        if (!was) chip.setAttribute('aria-pressed', 'true');
         updateColors(true);
         filterListings();
       });
@@ -532,15 +612,15 @@
   }
 
   function filterListings() {
-    const nameMap = {L1:'Level 1',L2:'Level 2',L3:'Level 3'};
-    document.querySelectorAll('.sp_gwrap').forEach(g=>{
-      if (!activeLevel) { g.style.display=''; return; }
+    const nameMap = { L1: 'Level 1', L2: 'Level 2', L3: 'Level 3' };
+    document.querySelectorAll('.sp_gwrap').forEach(g => {
+      if (!activeLevel) { g.style.display = ''; return; }
       const nm = g.querySelector('.sp_cname');
-      if (!nm) { g.style.display=''; return; }
+      if (!nm) { g.style.display = ''; return; }
       const t = nm.textContent.trim();
-      const show = t === (nameMap[activeLevel]||'') ||
-        (activeLevel==='L2' && (t==='Gold'||t==='Platinum'||t==='Skyboxes')) ||
-        (activeLevel==='L1' && t==='Accessible');
+      const show = t === (nameMap[activeLevel] || '') ||
+        (activeLevel === 'L2' && (t === 'Gold' || t === 'Platinum' || t === 'Skyboxes')) ||
+        (activeLevel === 'L1' && t === 'Accessible');
       g.style.display = show ? '' : 'none';
     });
   }
@@ -550,7 +630,6 @@
     const list = document.getElementById('sp-listings');
     if (!list) return;
     list.addEventListener('click', e => {
-      // Group accordion
       const grp = e.target.closest('.sp_grp');
       if (grp) {
         const wrap = grp.closest('.sp_gwrap');
@@ -560,34 +639,23 @@
         grp.setAttribute('aria-expanded', !exp);
         if (window.anime) {
           if (!exp) {
-            body.style.display=''; body.style.overflow='hidden';
-            const h = body.scrollHeight; body.style.height='0';
-            anime({targets:body,height:h,duration:220,easing:'easeOutQuad',
-              complete:()=>{body.style.height='';body.style.overflow='';}});
+            body.style.display = ''; body.style.overflow = 'hidden';
+            const h = body.scrollHeight; body.style.height = '0';
+            anime({ targets: body, height: h, duration: 220, easing: 'easeOutQuad', complete: () => { body.style.height = ''; body.style.overflow = ''; } });
           } else {
-            anime({targets:body,height:0,duration:180,easing:'easeInQuad',
-              complete:()=>{body.style.display='none';body.style.height='';}});
+            anime({ targets: body, height: 0, duration: 180, easing: 'easeInQuad', complete: () => { body.style.display = 'none'; body.style.height = ''; } });
           }
         } else { body.style.display = exp ? 'none' : ''; }
         return;
       }
-      // Card click
+
       const card = e.target.closest('.sp_card');
       if (card) {
         const btn = card.querySelector('.sp_open');
         if (btn && btn.disabled) return;
-        const nm = card.querySelector('.sp_cname');
-        if (!nm) return;
-        const txt = nm.textContent.trim();
-        for (const t of ALL_TILES) {
-          const d = SDATA[t.id];
-          if (!d) continue;
-          if (txt.toLowerCase().includes(t.id.toLowerCase())) {
-            document.querySelectorAll('.sp_card.sel').forEach(c=>c.classList.remove('sel'));
-            onSectionClick(t.id);
-            if (activeSection === t.id) card.classList.add('sel');
-            break;
-          }
+        const id = card.dataset.section;
+        if (id && SDATA[id]) {
+          onSectionClick(id);
         }
       }
     });
@@ -595,18 +663,10 @@
 
   /* ── SECTION THUMBNAILS ───────────────────────────────────────────────────── */
   function updateThumbnails() {
-    // Map section numbers to thumbnail images
-    // We have: /seats/405-320.webp (stadium seating view)
-    //           /brand/stadium/exterior-640.webp (exterior)
-    //           /brand/stadium-plate-1440.webp (stadium plate)
     const IMGS = {
-      L1:        '/seats/405-320.webp',
-      L2:        '/seats/405-320.webp',
-      L3:        '/seats/405-320.webp',
-      gold:      '/seats/405-320.webp',
-      platinum:  '/seats/405-320.webp',
-      skybox:    '/brand/stadium/exterior-640.webp',
-      accessible:'/seats/405-320.webp',
+      L1: '/seats/405-320.webp', L2: '/seats/405-320.webp', L3: '/seats/405-320.webp',
+      gold: '/seats/405-320.webp', platinum: '/seats/405-320.webp',
+      skybox: '/brand/stadium/exterior-640.webp', accessible: '/seats/405-320.webp',
     };
     document.querySelectorAll('.sp_card .sp_thumb').forEach(thumb => {
       const card = thumb.closest('.sp_card');
@@ -614,14 +674,13 @@
       if (!nm) return;
       const txt = nm.textContent.trim().toLowerCase();
       let zone = 'L1';
-      if      (txt.includes('gold'))       zone = 'gold';
-      else if (txt.includes('platinum'))   zone = 'platinum';
-      else if (txt.includes('skybox'))     zone = 'skybox';
+      if (txt.includes('gold')) zone = 'gold';
+      else if (txt.includes('platinum')) zone = 'platinum';
+      else if (txt.includes('skybox')) zone = 'skybox';
       else if (txt.includes('accessible')) zone = 'accessible';
-      else if (txt.match(/\b2\d\d\b/))     zone = 'L2';
-      else if (txt.match(/\b[34]\d\d\b/))  zone = 'L3';
-      const src = IMGS[zone] || IMGS.L1;
-      thumb.style.backgroundImage = `url(${src})`;
+      else if (txt.match(/\b2\d\d\b/)) zone = 'L2';
+      else if (txt.match(/\b[34]\d\d\b/)) zone = 'L3';
+      thumb.style.backgroundImage = `url(${IMGS[zone] || IMGS.L1})`;
       thumb.style.backgroundSize = 'cover';
       thumb.style.backgroundPosition = 'center 60%';
       thumb.style.borderRadius = '7px';
@@ -635,10 +694,9 @@
     const oldImg = document.getElementById('sp-mapimg');
     if (oldImg) oldImg.remove();
 
-    // DOM restructure: ctrl-row on mobile
     const mapbox = wrap.closest('.sp_mapbox') || wrap.parentElement;
-    const ctrls  = mapbox && mapbox.querySelector('.sp_ctrls');
-    const tiers  = mapbox && mapbox.querySelector('.sp_maptiers');
+    const ctrls = mapbox && mapbox.querySelector('.sp_ctrls');
+    const tiers = mapbox && mapbox.querySelector('.sp_maptiers');
     if (ctrls && tiers && mapbox) {
       const row = document.createElement('div');
       row.id = 'map-ctrl-row';
@@ -649,7 +707,7 @@
       if (window.innerWidth <= 880) {
         const mini = document.createElement('div');
         mini.id = 'map-legend-mini';
-        [{c:'#5b8def'},{c:'#BB0000'},{c:'#c8ced8'},{c:'#3d4857',h:true}].forEach(item => {
+        [{ c: pal().available }, { c: '#BB0000' }, { c: pal().soldout, h: true }].forEach(item => {
           const sw = document.createElement('span');
           sw.className = 'map-legend-swatch';
           sw.style.background = item.h
@@ -663,6 +721,7 @@
 
     const svg = buildSVG();
     wrap.appendChild(svg);
+    wrap.style.background = pal().bg;
     wrap.style.cursor = 'grab';
 
     setupHover(svg);
@@ -671,16 +730,14 @@
     setupList();
     updateThumbnails();
 
-    // Expand all groups by default
     document.querySelectorAll('.sp_gbody').forEach(b => { b.style.display = ''; });
     updateColors(false);
 
-    // Entrance animation
     if (window.anime) {
       anime({
-        targets: '.map-sec rect:first-child',
-        opacity: [0, 1], duration: 500,
-        delay: anime.stagger(2, { start: 60 }),
+        targets: '.map-sec .map-tile',
+        opacity: [0, 1], duration: 400,
+        delay: anime.stagger(1.5, { start: 40 }),
         easing: 'easeOutQuad',
       });
     }

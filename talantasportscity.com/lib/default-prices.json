@@ -5,6 +5,7 @@
     "level": "Level 3",
     "levelKey": "L3",
     "desc": "Upper tier (value)",
+    "enabled": true,
     "sections": [
       "401",
       "402",
@@ -22,11 +23,13 @@
     "level": "Level 3",
     "levelKey": "L3",
     "desc": "Upper tier (mid)",
+    "enabled": true,
     "sections": [
       "407",
       "408",
       "409",
       "410",
+      "411",
       "413",
       "427",
       "428",
@@ -40,6 +43,7 @@
     "level": "Level 3",
     "levelKey": "L3",
     "desc": "Upper tier (front)",
+    "enabled": true,
     "sections": [
       "405",
       "406",
@@ -57,6 +61,7 @@
     "level": "Level 3",
     "levelKey": "L3",
     "desc": "Upper tier (premium)",
+    "enabled": true,
     "sections": [
       "432",
       "434",
@@ -69,6 +74,7 @@
     "level": "Level 2",
     "levelKey": "L2",
     "desc": "Middle tier",
+    "enabled": true,
     "sections": [
       "201",
       "202",
@@ -98,6 +104,7 @@
     "level": "Level 1",
     "levelKey": "L1",
     "desc": "Lower tier (premium)",
+    "enabled": true,
     "sections": [
       "101",
       "102",
@@ -124,14 +131,45 @@
     ]
   },
   {
+    "price": 15000,
+    "label": "KSh 15,000",
+    "level": "Gold",
+    "levelKey": "GD",
+    "desc": "Gold hospitality",
+    "enabled": true,
+    "sections": [
+      "GoldF01",
+      "GoldF02",
+      "GoldF03",
+      "GoldF04",
+      "GoldF05"
+    ]
+  },
+  {
     "price": 20000,
     "label": "KSh 20,000",
     "level": "Platinum",
     "levelKey": "PL",
     "desc": "VIP Platinum",
+    "enabled": true,
     "sections": [
       "Platinum",
       "Platinum2"
+    ]
+  },
+  {
+    "price": 35000,
+    "label": "KSh 35,000",
+    "level": "Skyboxes",
+    "levelKey": "SB",
+    "desc": "Private Skybox Suite",
+    "enabled": true,
+    "sections": [
+      "301", "302", "303", "304", "305", "306", "307", "308", "309", "310",
+      "311", "312", "313", "314", "315", "316", "317", "318", "319", "320",
+      "321", "322", "323", "324", "325", "326", "327", "328", "329", "330",
+      "331", "332", "333", "334", "335", "336", "337", "338", "339", "340",
+      "341", "342", "343", "344", "345", "346", "347", "348", "349", "350"
     ]
   }
 ]

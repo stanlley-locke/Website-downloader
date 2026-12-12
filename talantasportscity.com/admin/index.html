@@ -276,46 +276,74 @@ async function renderTickets() {
 async function renderPrices() {
   const d = await api('/api/admin/prices');
   prices = d.tiers;
-  view.innerHTML = `<p class="sub">These prices are what checkout charges. Saving updates the seat page on the next load.</p>
-    <form id="price-form">${prices.map((t, i) => `
-      <div class="tier">
-        <strong>${esc(t.desc || t.level)}</strong>
-        <div class="row">
-          <div><label>Price (KSh)</label><input data-i="${i}" data-k="price" type="number" min="1" value="${t.price}"></div>
-          <div><label>Level name</label><input data-i="${i}" data-k="level" value="${esc(t.level)}"></div>
+  const drawForm = () => {
+    view.innerHTML = `<p class="sub">These prices and availability toggles control what checkout charges and which tiers (including Skyboxes) are open for booking.</p>
+      <form id="price-form">${prices.map((t, i) => `
+        <div class="tier">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">
+            <strong>${esc(t.desc || t.level)} ${t.levelKey ? `<span class="sub">(${esc(t.levelKey)})</span>` : ''}</strong>
+            <label style="display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer;text-transform:none;font-size:13px;color:${t.enabled === false ? 'var(--bad)' : 'var(--ok)'}">
+              <input data-i="${i}" data-k="enabled" type="checkbox" style="width:auto" ${t.enabled === false ? '' : 'checked'}>
+              ${t.enabled === false ? 'Disabled' : 'Enabled for sale'}
+            </label>
+          </div>
+          <div class="row">
+            <div><label>Price (KSh)</label><input data-i="${i}" data-k="price" type="number" min="1" value="${t.price}"></div>
+            <div><label>Level name</label><input data-i="${i}" data-k="level" value="${esc(t.level)}"></div>
+          </div>
+          <label>Description</label><input data-i="${i}" data-k="desc" value="${esc(t.desc)}">
+          <label>Sections</label><input data-i="${i}" data-k="sections" value="${esc((t.sections || []).join(', '))}">
+        </div>`).join('')}
+        <p class="err" id="price-err"></p>
+        <div class="tools">
+          <button class="btn" type="submit">Save prices</button>
+          <button class="btn ghost" type="button" id="add-tier">+ Add tier</button>
         </div>
-        <label>Description</label><input data-i="${i}" data-k="desc" value="${esc(t.desc)}">
-        <label>Sections</label><input data-i="${i}" data-k="sections" value="${esc((t.sections || []).join(', '))}">
-      </div>`).join('')}
-      <p class="err" id="price-err"></p>
-      <button class="btn" type="submit">Save prices</button>
-    </form>`;
-  $('#price-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const next = prices.map((t) => ({ ...t }));
-    $('#price-form').querySelectorAll('input[data-k]').forEach((input) => {
-      const tier = next[Number(input.dataset.i)];
-      if (input.dataset.k === 'sections') tier.sections = input.value.split(',').map((s) => s.trim()).filter(Boolean);
-      else if (input.dataset.k === 'price') tier.price = Number(input.value);
-      else tier[input.dataset.k] = input.value;
+      </form>`;
+    $('#price-form').querySelectorAll('input[data-k="enabled"]').forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const idx = Number(cb.dataset.i);
+        prices[idx].enabled = cb.checked;
+        const lbl = cb.parentElement;
+        lbl.style.color = cb.checked ? 'var(--ok)' : 'var(--bad)';
+        lbl.lastChild.textContent = cb.checked ? ' Enabled for sale' : ' Disabled';
+      });
     });
-    const errEl = $('#price-err');
-    const submitBtn = $('#price-form button[type="submit"]');
-    submitBtn.disabled = true;
-    errEl.style.color = '';
-    errEl.textContent = '';
-    try {
-      const saved = await api('/api/admin/prices', { method: 'PUT', body: JSON.stringify({ tiers: next }) });
-      prices = saved.tiers;
-      errEl.textContent = 'Saved.';
-      errEl.style.color = 'var(--ok)';
-    } catch (err) {
-      errEl.style.color = 'var(--bad)';
-      errEl.textContent = err.message;
-    } finally {
-      submitBtn.disabled = false;
-    }
-  });
+    $('#add-tier').addEventListener('click', () => {
+      prices.push({ price: 25000, level: 'Custom', levelKey: 'VIP', desc: 'Custom tier', enabled: true, sections: [] });
+      drawForm();
+    });
+    $('#price-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const next = prices.map((t) => ({ ...t }));
+      $('#price-form').querySelectorAll('input[data-k]').forEach((input) => {
+        const tier = next[Number(input.dataset.i)];
+        if (input.dataset.k === 'enabled') tier.enabled = input.checked;
+        else if (input.dataset.k === 'sections') tier.sections = input.value.split(',').map((s) => s.trim()).filter(Boolean);
+        else if (input.dataset.k === 'price') tier.price = Number(input.value);
+        else tier[input.dataset.k] = input.value;
+      });
+      const errEl = $('#price-err');
+      const submitBtn = $('#price-form button[type="submit"]');
+      submitBtn.disabled = true;
+      errEl.style.color = '';
+      errEl.textContent = '';
+      try {
+        const saved = await api('/api/admin/prices', { method: 'PUT', body: JSON.stringify({ tiers: next }) });
+        prices = saved.tiers;
+        drawForm();
+        $('#price-err').textContent = 'Saved.';
+        $('#price-err').style.color = 'var(--ok)';
+      } catch (err) {
+        errEl.style.color = 'var(--bad)';
+        errEl.textContent = err.message;
+      } finally {
+        const b = $('#price-form button[type="submit"]');
+        if (b) b.disabled = false;
+      }
+    });
+  };
+  drawForm();
 }
 
 async function renderEmails() {

@@ -77,6 +77,7 @@ async function issueTicketEmail(
     section: string;
     level: string;
     qty: number;
+    items?: Array<{ section: string; level: string; qty: number }>;
     totalAmount: number;
     reference: string;
     phone: string;
@@ -99,6 +100,7 @@ async function issueTicketEmail(
     section: order.section,
     level: order.level,
     qty: order.qty,
+    items: order.items,
     amount: order.totalAmount,
     receipt: receipt || order.receipt || '',
     reference: order.reference,
@@ -225,20 +227,45 @@ export default {
           email: string;
           firstName: string;
           lastName: string;
-          section: string;
-          level: string;
-          qty: number;
-          tierIndex: number;
+          section?: string;
+          level?: string;
+          qty?: number;
+          tierIndex?: number;
+          items?: Array<{ tierIndex: number; section: string; qty: number }>;
         };
 
-        const qty = Math.round(Number(body.qty) || 1);
         const tiers = await getPrices(env);
-        const tier = tiers[Number(body.tierIndex)];
-        if (!body.phone || !body.email || !body.firstName || !tier || qty < 1 || qty > 10) {
+        const rawItems = Array.isArray(body.items) && body.items.length
+          ? body.items
+          : [{ tierIndex: Number(body.tierIndex), section: String(body.section || ''), qty: Number(body.qty) }];
+
+        if (!body.phone || !body.email || !body.firstName || !rawItems.length || rawItems.length > 20) {
           return json({ error: 'Missing required fields' }, 400, cors);
         }
-        const totalAmount = tier.price * qty + SERVICE_FEE;
-        if (Number(body.amount) !== tier.price * qty) {
+
+        const cleanItems: Array<{ tierIndex: number; section: string; level: string; unitPrice: number; qty: number }> = [];
+        let totalQty = 0;
+        let itemsTotal = 0;
+        for (const it of rawItems) {
+          const q = Math.round(Number(it.qty) || 1);
+          const t = tiers[Number(it.tierIndex)];
+          if (!t || q < 1 || q > 10) {
+            return json({ error: 'Invalid seat selection' }, 400, cors);
+          }
+          if (t.enabled === false) {
+            return json({ error: `${t.level} is currently disabled. Refresh the page and choose another section.` }, 409, cors);
+          }
+          const sec = t.sections.includes(String(it.section)) ? String(it.section) : (t.sections[0] || String(it.section || ''));
+          cleanItems.push({ tierIndex: Number(it.tierIndex), section: sec, level: t.level, unitPrice: t.price, qty: q });
+          totalQty += q;
+          itemsTotal += t.price * q;
+        }
+
+        if (totalQty < 1 || totalQty > 20) {
+          return json({ error: 'You can book between 1 and 20 seats per order' }, 400, cors);
+        }
+        const totalAmount = itemsTotal + SERVICE_FEE;
+        if (Number(body.amount) !== itemsTotal) {
           return json({ error: 'Ticket prices were updated. Refresh the page and try again.' }, 409, cors);
         }
         const phone = formatPhone(body.phone);
@@ -264,7 +291,10 @@ export default {
           return json({ error: result.message || 'Payment initiation failed' }, 502, cors);
         }
 
-        const section = tier.sections.includes(String(body.section)) ? String(body.section) : (tier.sections[0] || body.section || '');
+        const section = cleanItems.length === 1
+          ? cleanItems[0].section
+          : cleanItems.map((i) => (i.qty > 1 ? `${i.section} (×${i.qty})` : i.section)).join(', ');
+        const level = [...new Set(cleanItems.map((i) => i.level))].join(' + ');
         const orderData = {
           reference,
           txId: result.txId,
@@ -274,10 +304,11 @@ export default {
           email: String(body.email).slice(0, 120),
           phone,
           section,
-          level: tier.level,
-          qty,
-          unitAmount: tier.price,
+          level,
+          qty: totalQty,
+          unitAmount: cleanItems[0].unitPrice,
           totalAmount,
+          items: cleanItems,
           status: 'pending',
           createdAt: new Date().toISOString(),
         };
@@ -441,6 +472,7 @@ export default {
           section: order.section,
           level: order.level,
           qty: order.qty,
+          items: order.items,
           amount: order.totalAmount,
           receipt: order.receipt,
           matchDate: 'Tue 5 Jan 2027',

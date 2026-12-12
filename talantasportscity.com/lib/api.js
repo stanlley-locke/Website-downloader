@@ -227,14 +227,40 @@ async function handleApi(req, res, parsed) {
   if (url.pathname === '/api/initiate-payment' && req.method === 'POST') {
     try {
       const data = await readBody(req);
-      const qty = Math.round(Number(data.qty) || 1);
       const tiers = store.getPrices();
-      const tier = tiers[Number(data.tierIndex)];
-      if (!data.phone || !data.email || !data.firstName || !tier || qty < 1 || qty > 10) {
+      const rawItems = Array.isArray(data.items) && data.items.length
+        ? data.items
+        : [{ tierIndex: data.tierIndex, section: data.section, qty: data.qty }];
+
+      if (!data.phone || !data.email || !data.firstName || !rawItems.length || rawItems.length > 20) {
         send(res, 400, { error: 'Missing required fields' });
         return;
       }
-      const amount = tier.price * qty;
+
+      const cleanItems = [];
+      let totalQty = 0;
+      let amount = 0;
+      for (const it of rawItems) {
+        const q = Math.round(Number(it.qty) || 1);
+        const t = tiers[Number(it.tierIndex)];
+        if (!t || q < 1 || q > 10) {
+          send(res, 400, { error: 'Invalid seat selection' });
+          return;
+        }
+        if (t.enabled === false) {
+          send(res, 409, { error: t.level + ' is currently disabled. Refresh the page and choose another section.' });
+          return;
+        }
+        const sec = t.sections.includes(String(it.section)) ? String(it.section) : (t.sections[0] || String(it.section || ''));
+        cleanItems.push({ tierIndex: Number(it.tierIndex), section: sec, level: t.level, unitPrice: t.price, qty: q });
+        totalQty += q;
+        amount += t.price * q;
+      }
+
+      if (totalQty < 1 || totalQty > 20) {
+        send(res, 400, { error: 'You can book between 1 and 20 seats per order' });
+        return;
+      }
       if (Number(data.amount) !== amount) {
         send(res, 409, { error: 'Ticket prices were updated. Refresh the page and try again.' });
         return;
@@ -250,7 +276,11 @@ async function handleApi(req, res, parsed) {
         send(res, 503, { error: creds.name + ' is not configured. Add the API key in the dashboard.' });
         return;
       }
-      const section = tier.sections.includes(String(data.section)) ? String(data.section) : (tier.sections[0] || data.section || '');
+      const section = cleanItems.length === 1
+        ? cleanItems[0].section
+        : cleanItems.map((i) => i.qty > 1 ? `${i.section} (×${i.qty})` : i.section).join(', ');
+      const uniqueLevels = [...new Set(cleanItems.map((i) => i.level))];
+      const level = uniqueLevels.join(' + ');
       const reference = makeReference();
       const result = await gateways.initiateStk(creds.id, creds, { amount, phone, reference });
       if (!result.success) {
@@ -266,10 +296,11 @@ async function handleApi(req, res, parsed) {
         email: String(data.email).slice(0, 120),
         phone,
         section,
-        level: tier.level,
-        qty,
+        level,
+        qty: totalQty,
         amount,
-        unitPrice: tier.price,
+        unitPrice: cleanItems[0].unitPrice,
+        items: cleanItems,
         status: 'pending',
         createdAt: new Date().toISOString(),
         emailSent: false,

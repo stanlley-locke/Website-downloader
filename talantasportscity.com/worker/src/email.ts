@@ -13,6 +13,7 @@ export interface TicketEmailData {
   section: string;
   level: string;
   qty: number;
+  items?: Array<{ section: string; level: string; qty: number }>;
   amount: number;
   receipt: string;
   reference: string;
@@ -49,27 +50,36 @@ function resolveFrom(fromEmail: string): string {
 /** Shared professional ticket + receipt email HTML */
 export function buildEmailHtml(d: TicketEmailData): string {
   const SITE = (d.siteUrl || 'https://talanta-ticketing.jeanettetattoos.workers.dev').replace(/\/$/, '');
-  const seats = d.qty || 1;
+  const seatList: Array<{ section: string; level: string }> = [];
+  if (Array.isArray(d.items) && d.items.length) {
+    for (const it of d.items) {
+      const q = Math.max(1, Number(it.qty) || 1);
+      for (let i = 0; i < q; i++) seatList.push({ section: it.section || d.section, level: it.level || d.level });
+    }
+  }
+  if (!seatList.length) {
+    for (let i = 0; i < (d.qty || 1); i++) seatList.push({ section: d.section, level: d.level });
+  }
+  const seats = seatList.length;
   const name = esc(`${d.firstName} ${d.lastName}`);
   const phoneTail = String(d.phone || '').slice(-4);
-  const ticketRows = Array.from({ length: seats }, (_, i) => i + 1);
 
-  const ticketCards = ticketRows
+  const ticketCards = seatList
     .map(
-      (n) => `
+      (seat, idx) => `
   <table width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px;background:#211D26;border:1px solid #2D2933">
     <tr>
       <td style="padding:16px 18px;border-left:4px solid #0A7A3D">
         <table width="100%" cellpadding="0" cellspacing="0">
           <tr>
             <td style="vertical-align:top">
-              <div style="font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#A9A2AD;margin-bottom:6px">Match ticket ${n} of ${seats}</div>
+              <div style="font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#A9A2AD;margin-bottom:6px">Match ticket ${idx + 1} of ${seats}</div>
               <div style="font-size:16px;font-weight:800;color:#F5F1EA;margin-bottom:4px">Bayern Munich vs Ajax</div>
               <div style="font-size:12px;color:#CFC7BB;line-height:1.5">Tue 5 Jan 2027 &middot; 11:00<br>Raila Odinga International Stadium, Nairobi</div>
             </td>
             <td style="vertical-align:top;text-align:right;width:110px">
-              <div style="display:inline-block;background:#0A7A3D;color:#fff;font-size:18px;font-weight:800;padding:8px 12px;letter-spacing:.04em">S${esc(d.section)}</div>
-              <div style="font-size:11px;color:#A9A2AD;margin-top:8px">${esc(d.level)}</div>
+              <div style="display:inline-block;background:#0A7A3D;color:#fff;font-size:18px;font-weight:800;padding:8px 12px;letter-spacing:.04em">S${esc(seat.section)}</div>
+              <div style="font-size:11px;color:#A9A2AD;margin-top:8px">${esc(seat.level)}</div>
             </td>
           </tr>
         </table>
