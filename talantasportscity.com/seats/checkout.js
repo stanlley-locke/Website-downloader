@@ -222,7 +222,7 @@
 .tsc-phone-code{display:flex;align-items:center;gap:4px;padding:0 10px;background:#f9fafb;border-right:1.5px solid #e5e7eb;font-size:13px;font-weight:700;color:#374151}
 .tsc-phone-input{flex:1;height:40px;border:0;background:transparent;padding:0 10px;font-size:14px;color:#111827}
 .tsc-phone-input:focus{outline:none}
-.tsc-pay-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+.tsc-pay-grid{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:14px}
 .tsc-pay-card{border:1.5px solid #e5e7eb;border-radius:2px!important;padding:12px;cursor:pointer;position:relative;transition:border-color .15s}
 .tsc-pay-card:hover{border-color:#0A7A3D}
 .tsc-pay-card.selected{border-color:#0A7A3D;background:#f0faf4}
@@ -577,22 +577,6 @@
         <div class="tsc-pay-name">M-Pesa</div>
         <div class="tsc-pay-desc">Prompt on your phone</div>
       </div>
-      <div class="tsc-pay-card" data-method="airtel" role="radio" aria-checked="false" tabindex="0">
-        <div class="check"></div>
-        <div class="tsc-pay-logo" style="color:#e01">Airtel</div>
-        <div class="tsc-pay-name">Airtel Money</div>
-        <div class="tsc-pay-desc">Prompt on your phone</div>
-      </div>
-      <div class="tsc-pay-card full-width" data-method="card" role="radio" aria-checked="false" tabindex="0">
-        <div class="check"></div>
-        <div class="tsc-pay-icons">
-          <div class="tsc-pay-icon">VISA</div>
-          <div class="tsc-pay-icon">MC</div>
-          <div class="tsc-pay-icon">AMEX</div>
-        </div>
-        <div class="tsc-pay-name">Card</div>
-        <div class="tsc-pay-desc">Visa, Mastercard or Amex · Coming soon</div>
-      </div>
     </div>
 
     <div class="tsc-terms">
@@ -611,18 +595,6 @@
 
     document.body.appendChild(overlay);
     trapFocus(overlay);
-
-    overlay.querySelectorAll('.tsc-pay-card').forEach(card => {
-      card.addEventListener('click', () => {
-        if (card.dataset.method === 'card') return;
-        overlay.querySelectorAll('.tsc-pay-card').forEach(c => {
-          c.classList.remove('selected');
-          c.setAttribute('aria-checked', 'false');
-        });
-        card.classList.add('selected');
-        card.setAttribute('aria-checked', 'true');
-      });
-    });
 
     document.getElementById('tsc-modal-close').addEventListener('click', closeModal);
     overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
